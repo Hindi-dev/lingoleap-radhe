@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#58cc02" />
+  <!-- Ear tufts -->
+  <path d="M136 164 L104 92 L192 136 Z" fill="#46a302" />
+  <path d="M376 164 L408 92 L320 136 Z" fill="#46a302" />
+  <!-- Body -->
+  <rect x="104" y="118" width="304" height="304" rx="152" fill="#78e024" />
+  <!-- Belly -->
+  <ellipse cx="256" cy="322" rx="102" ry="82" fill="#d7ffb8" />
+  <!-- Eyes -->
+  <circle cx="192" cy="222" r="56" fill="#ffffff" />
+  <circle cx="320" cy="222" r="56" fill="#ffffff" />
+  <circle cx="200" cy="222" r="28" fill="#2b2b2b" />
+  <circle cx="312" cy="222" r="28" fill="#2b2b2b" />
+  <circle cx="210" cy="210" r="10" fill="#ffffff" />
+  <circle cx="322" cy="210" r="10" fill="#ffffff" />
+  <!-- Beak -->
+  <path d="M228 256 L284 256 L256 298 Z" fill="#ffc800" stroke="#e5a500" stroke-width="6" stroke-linejoin="round" />
+  <!-- Heart badge -->
+  <path d="M256 368 C256 368 220 344 220 324 C220 312 230 304 241 304 C248 304 253 308 256 313 C259 308 264 304 271 304 C282 304 292 312 292 324 C292 344 256 368 256 368 Z" fill="#ff4b4b" />
+</svg>

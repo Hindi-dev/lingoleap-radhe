@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Nunito', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    background-color: #ffffff;
+    color: #3c3c3c;
+    overflow-x: hidden;
+  }
+}
+
+/* Tactile 3D Duolingo-style button press effect */
+.btn-3d {
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+}
+
+.btn-3d:active:not(:disabled) {
+  transform: translateY(4px);
+}
+
+.btn-3d-green {
+  background-color: #58cc02;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #46a302;
+}
+.btn-3d-green:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.btn-3d-green:active:not(:disabled) {
+  box-shadow: 0 0 0 #46a302;
+}
+
+.btn-3d-blue {
+  background-color: #1cb0f6;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #1899d6;
+}
+.btn-3d-blue:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.btn-3d-blue:active:not(:disabled) {
+  box-shadow: 0 0 0 #1899d6;
+}
+
+.btn-3d-red {
+  background-color: #ff4b4b;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #ea2b2b;
+}
+.btn-3d-red:active:not(:disabled) {
+  box-shadow: 0 0 0 #ea2b2b;
+}
+
+.btn-3d-gold {
+  background-color: #ffc800;
+  color: #7c4a00;
+  box-shadow: 0 4px 0 #e5a500;
+}
+.btn-3d-gold:active:not(:disabled) {
+  box-shadow: 0 0 0 #e5a500;
+}
+
+.btn-3d-white {
+  background-color: #ffffff;
+  color: #3c3c3c;
+  border: 2px solid #e5e5e5;
+  box-shadow: 0 4px 0 #e5e5e5;
+}
+.btn-3d-white:hover:not(:disabled) {
+  background-color: #f7f7f7;
+}
+.btn-3d-white:active:not(:disabled) {
+  box-shadow: 0 0 0 #e5e5e5;
+}

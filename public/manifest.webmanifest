@@ -1,0 +1,19 @@
+{
+  "name": "LingoLeap for Radhe — Learn English",
+  "short_name": "LingoLeap",
+  "description": "Learn English from Hindi with interactive lessons, speech, and games. Dedicated to Radhe.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#58cc02",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
