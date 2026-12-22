@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import type { Exercise, Lesson } from '../types/curriculum';
 import { sfx } from '../utils/sound';
+import { getRandomCompletionPraise, getRandomPraise, type PraisePhrase } from '../utils/praise';
 import {
   isSpeechRecognitionSupported,
   normalizeText,
@@ -62,6 +63,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   const [maxCombo, setMaxCombo] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
   const [outOfHearts, setOutOfHearts] = useState(false);
+  const [praise, setPraise] = useState<PraisePhrase>({ en: 'Awesome!', hi: 'बहुत बढ़िया!' });
+  const [completionPraise, setCompletionPraise] = useState<PraisePhrase>({
+    en: 'Amazing progress!',
+    hi: 'शाबाश! आपने यह पाठ सफलतापूर्वक पूरा किया।',
+  });
 
   const stopMicRef = useRef<(() => void) | null>(null);
 
@@ -160,9 +166,10 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
     if (isCorrect) {
       sfx.correct();
+      const nextCombo = combo + 1;
+      setPraise(getRandomPraise(nextCombo >= 3));
       setStatus('correct');
       setCorrectCount((c) => c + 1);
-      const nextCombo = combo + 1;
       setCombo(nextCombo);
       setMaxCombo((m) => Math.max(m, nextCombo));
       if (isPractice) {
@@ -204,6 +211,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   };
 
   const finishLesson = () => {
+    setCompletionPraise(getRandomCompletionPraise());
     setIsFinished(true);
     sfx.complete();
     confetti({
@@ -269,12 +277,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
           <div>
             <h1 className="text-3xl font-black text-amber-500">
-              {isPractice ? 'Practice Complete!' : 'Lesson Complete!'}
+              {isPractice ? 'Practice Complete!' : completionPraise.en}
             </h1>
             <p className="text-slate-500 font-bold mt-1">
               {isPractice
                 ? 'बहुत बढ़िया! आपने +1 Heart और +10 XP कमाया।'
-                : 'शाबाश! आपने यह पाठ सफलतापूर्वक पूरा किया।'}
+                : completionPraise.hi}
             </p>
           </div>
 
@@ -626,7 +634,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                       status === 'correct' ? 'text-[#58a700]' : 'text-[#ea2b2b]'
                     }`}
                   >
-                    {status === 'correct' ? 'Awesome! बहुत बढ़िया!' : 'Correct solution:'}
+                    {status === 'correct' ? `${praise.en} ${praise.hi}` : 'Correct solution:'}
                     {status === 'correct' && combo >= 2 && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 font-black inline-flex items-center gap-1">
                         <Sparkles className="w-3 h-3" /> {combo}x Combo

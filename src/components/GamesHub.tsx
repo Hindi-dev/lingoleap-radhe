@@ -16,6 +16,7 @@ import {
 import { ALL_LESSONS, VOCABULARY } from '../data/curriculum';
 import { useAppStore } from '../store/useAppStore';
 import { sfx } from '../utils/sound';
+import { getRandomCompletionPraise, getRandomPraise } from '../utils/praise';
 import { normalizeText, speakEnglish } from '../utils/speech';
 import { Mascot } from './Mascot';
 
@@ -343,6 +344,7 @@ const SpeedBlitzGame: React.FC<{ onExit: () => void }> = ({ onExit }) => {
   const [combo, setCombo] = useState(0);
   const [bestCombo, setBestCombo] = useState(0);
   const [flash, setFlash] = useState<'none' | 'correct' | 'wrong'>('none');
+  const [praiseBanner, setPraiseBanner] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
 
   useEffect(() => {
@@ -371,10 +373,13 @@ const SpeedBlitzGame: React.FC<{ onExit: () => void }> = ({ onExit }) => {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
       setBestCombo((b) => Math.max(b, nextCombo));
+      const p = getRandomPraise(nextCombo >= 3);
+      setPraiseBanner(`${p.en} ${p.hi}`);
       setFlash('correct');
     } else {
       sfx.wrong();
       setCombo(0);
+      setPraiseBanner('Try the next one! कोशिश करते रहो!');
       setFlash('wrong');
     }
 
@@ -443,6 +448,15 @@ const SpeedBlitzGame: React.FC<{ onExit: () => void }> = ({ onExit }) => {
             : 'bg-white border-slate-200'
         }`}
       >
+        {praiseBanner && flash !== 'none' && (
+          <div
+            className={`text-xs font-black uppercase mb-2 ${
+              flash === 'correct' ? 'text-emerald-600' : 'text-rose-500'
+            }`}
+          >
+            {praiseBanner}
+          </div>
+        )}
         <div className="text-xs font-black uppercase text-slate-400">{current.instructionHi}</div>
         <h3 className="text-2xl font-black text-slate-800 mt-2">{current.prompt}</h3>
         {current.promptSub && (
@@ -660,48 +674,54 @@ const GameResultCard: React.FC<{
   gems: number;
   onReplay: () => void;
   onExit: () => void;
-}> = ({ title, subtitle, xp, gems, onReplay, onExit }) => (
-  <motion.div
-    initial={{ scale: 0.9, opacity: 0 }}
-    animate={{ scale: 1, opacity: 1 }}
-    className="max-w-md mx-auto bg-white border-2 border-slate-200 rounded-3xl p-8 text-center space-y-6 mt-6 shadow-lg"
-  >
-    <div className="flex justify-center">
-      <div className="w-20 h-20 rounded-3xl bg-amber-100 flex items-center justify-center">
-        <Trophy className="w-11 h-11 text-amber-500" />
+}> = ({ title, subtitle, xp, gems, onReplay, onExit }) => {
+  const praise = useMemo(() => getRandomCompletionPraise(), []);
+  return (
+    <motion.div
+      initial={{ scale: 0.9, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      className="max-w-md mx-auto bg-white border-2 border-slate-200 rounded-3xl p-8 text-center space-y-6 mt-6 shadow-lg"
+    >
+      <div className="flex justify-center">
+        <div className="w-20 h-20 rounded-3xl bg-amber-100 flex items-center justify-center">
+          <Trophy className="w-11 h-11 text-amber-500" />
+        </div>
       </div>
-    </div>
-    <div>
-      <h2 className="text-3xl font-black text-slate-800">{title}</h2>
-      <p className="text-slate-500 font-bold mt-1">{subtitle}</p>
-    </div>
+      <div>
+        <div className="text-xs font-black uppercase text-emerald-600 mb-1">
+          {praise.en} • {praise.hi}
+        </div>
+        <h2 className="text-3xl font-black text-slate-800">{title}</h2>
+        <p className="text-slate-500 font-bold mt-1">{subtitle}</p>
+      </div>
 
-    <div className="grid grid-cols-2 gap-3">
-      <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
-        <div className="text-xs font-black uppercase text-amber-600">XP Earned</div>
-        <div className="text-2xl font-black text-amber-600 mt-1">+{xp}</div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
+          <div className="text-xs font-black uppercase text-amber-600">XP Earned</div>
+          <div className="text-2xl font-black text-amber-600 mt-1">+{xp}</div>
+        </div>
+        <div className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4">
+          <div className="text-xs font-black uppercase text-sky-600">Gems Earned</div>
+          <div className="text-2xl font-black text-sky-600 mt-1">+{gems}</div>
+        </div>
       </div>
-      <div className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4">
-        <div className="text-xs font-black uppercase text-sky-600">Gems Earned</div>
-        <div className="text-2xl font-black text-sky-600 mt-1">+{gems}</div>
-      </div>
-    </div>
 
-    <div className="flex gap-3">
-      <button
-        type="button"
-        onClick={onReplay}
-        className="flex-1 py-3.5 rounded-2xl font-black uppercase btn-3d btn-3d-blue cursor-pointer"
-      >
-        Play Again
-      </button>
-      <button
-        type="button"
-        onClick={onExit}
-        className="flex-1 py-3.5 rounded-2xl font-black uppercase btn-3d btn-3d-white cursor-pointer"
-      >
-        All Games
-      </button>
-    </div>
-  </motion.div>
-);
+      <div className="flex gap-3">
+        <button
+          type="button"
+          onClick={onReplay}
+          className="flex-1 py-3.5 rounded-2xl font-black uppercase btn-3d btn-3d-blue cursor-pointer"
+        >
+          Play Again
+        </button>
+        <button
+          type="button"
+          onClick={onExit}
+          className="flex-1 py-3.5 rounded-2xl font-black uppercase btn-3d btn-3d-white cursor-pointer"
+        >
+          All Games
+        </button>
+      </div>
+    </motion.div>
+  );
+};
