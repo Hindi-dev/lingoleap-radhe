@@ -34,6 +34,7 @@ interface AppState {
   recordMistake: (exercise: Exercise) => void;
   resolveMistake: (exerciseId: string) => void;
   completeLesson: (lessonId: string, earnedXp: number, accuracy: number) => void;
+  earnGameReward: (earnedXp: number, earnedGems: number) => void;
   toggleSound: () => void;
   setDailyGoal: (xp: number) => void;
   resetProgress: () => void;
@@ -131,6 +132,19 @@ export const useAppStore = create<AppState>()(
               ...state.completedLessons,
               [lessonId]: Math.max(prevBest, accuracy),
             },
+          };
+        }),
+
+      earnGameReward: (earnedXp, earnedGems) =>
+        set((state) => {
+          const today = getTodayStr();
+          const isNewDay = state.lastActiveDate !== today;
+          return {
+            xp: state.xp + earnedXp,
+            dailyXp: (isNewDay ? 0 : state.dailyXp) + earnedXp,
+            streak: isNewDay ? state.streak + 1 : Math.max(1, state.streak),
+            lastActiveDate: today,
+            gems: state.gems + earnedGems,
           };
         }),
 

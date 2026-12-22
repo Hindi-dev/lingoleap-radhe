@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Download, Dumbbell, Flame, Gem, Heart, Home, User, Volume2, Zap } from 'lucide-react';
+import { BookOpen, Download, Dumbbell, Flame, Gamepad2, Gem, Heart, Home, User, Volume2, Zap } from 'lucide-react';
+import { GamesHub } from './components/GamesHub';
 import { LessonPlayer } from './components/LessonPlayer';
 import { Mascot } from './components/Mascot';
 import { Onboarding } from './components/Onboarding';
@@ -12,7 +13,7 @@ import type { Lesson } from './types/curriculum';
 import { sfx } from './utils/sound';
 import { speakEnglish } from './utils/speech';
 
-type Tab = 'learn' | 'practice' | 'phrasebook' | 'profile';
+type Tab = 'learn' | 'games' | 'practice' | 'phrasebook' | 'profile';
 
 export function App() {
   const {
@@ -110,6 +111,7 @@ export function App() {
 
   const navItems: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'learn', label: 'Learn', icon: <Home className="w-5 h-5" /> },
+    { id: 'games', label: 'Games', icon: <Gamepad2 className="w-5 h-5" /> },
     {
       id: 'practice',
       label: 'Practice',
@@ -247,6 +249,7 @@ export function App() {
               }
             />
           )}
+          {activeTab === 'games' && <GamesHub />}
           {activeTab === 'practice' && (
             <PracticeHub
               onStartPractice={(lesson) =>
