@@ -53,6 +53,8 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   const [spokenTranscript, setSpokenTranscript] = useState('');
   const [isListeningMic, setIsListeningMic] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
 
   const [status, setStatus] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [correctCount, setCorrectCount] = useState(0);
@@ -74,6 +76,18 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
     return exercise?.wordBank ?? [];
   }, [exercise]);
 
+  const playExerciseAudio = (text: string, slow: boolean = false) => {
+    setAudioError(null);
+    speakEnglish(text, slow, {
+      onStart: () => setIsAudioPlaying(true),
+      onEnd: () => setIsAudioPlaying(false),
+      onError: (reason) => {
+        setIsAudioPlaying(false);
+        setAudioError(`Audio unavailable (${reason}). Check device volume or tap Skip.`);
+      },
+    });
+  };
+
   // Reset per-question state and auto-play audio for listening exercises
   useEffect(() => {
     setSelectedOption(null);
@@ -82,10 +96,13 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
     setSpokenTranscript('');
     setIsListeningMic(false);
     setMicError(null);
+    setIsAudioPlaying(false);
+    setAudioError(null);
     setStatus('idle');
 
     if (exercise?.type === 'listening' && exercise.audioText) {
-      const t = setTimeout(() => speakEnglish(exercise.audioText!), 300);
+      const textToSpeak = exercise.audioText;
+      const t = setTimeout(() => playExerciseAudio(textToSpeak, false), 300);
       return () => clearTimeout(t);
     }
   }, [currentIndex, exercise]);
@@ -469,15 +486,17 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                 <div className="flex items-center justify-center gap-4">
                   <button
                     type="button"
-                    onClick={() => exercise.audioText && speakEnglish(exercise.audioText, false)}
-                    className="w-24 h-24 rounded-3xl btn-3d btn-3d-blue flex items-center justify-center cursor-pointer"
+                    onClick={() => exercise.audioText && playExerciseAudio(exercise.audioText, false)}
+                    className={`w-24 h-24 rounded-3xl btn-3d btn-3d-blue flex items-center justify-center cursor-pointer ${
+                      isAudioPlaying ? 'ring-4 ring-sky-300 scale-105' : ''
+                    }`}
                     title="Play normal speed"
                   >
-                    <Volume2 className="w-11 h-11" />
+                    <Volume2 className={`w-11 h-11 ${isAudioPlaying ? 'animate-pulse' : ''}`} />
                   </button>
                   <button
                     type="button"
-                    onClick={() => exercise.audioText && speakEnglish(exercise.audioText, true)}
+                    onClick={() => exercise.audioText && playExerciseAudio(exercise.audioText, true)}
                     className="w-16 h-16 rounded-2xl btn-3d btn-3d-white flex flex-col items-center justify-center text-sky-600 cursor-pointer"
                     title="Play slowly"
                   >
@@ -485,6 +504,10 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     <span className="text-[10px] font-extrabold uppercase mt-0.5">Slow</span>
                   </button>
                 </div>
+
+                {audioError && (
+                  <p className="text-center text-xs font-bold text-rose-500">{audioError}</p>
+                )}
 
                 {exercise.promptSub && (
                   <p className="text-center text-sm font-bold text-slate-500">
