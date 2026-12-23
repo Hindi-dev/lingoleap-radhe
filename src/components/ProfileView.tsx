@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Flame, Gem, RotateCcw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Award, Flame, Gem, RefreshCw, RotateCcw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { ALL_LESSONS } from '../data/curriculum';
 import { useAppStore } from '../store/useAppStore';
 import { sfx } from '../utils/sound';
@@ -185,7 +185,26 @@ export const ProfileView: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-100">
+        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={async () => {
+              if ('caches' in window) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map((k) => caches.delete(k)));
+              }
+              if ('serviceWorker' in navigator) {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map((r) => r.update()));
+              }
+              window.location.reload();
+            }}
+            className="text-xs font-extrabold text-sky-600 hover:underline flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Check for App Update
+          </button>
+
           <button
             type="button"
             onClick={() => {
