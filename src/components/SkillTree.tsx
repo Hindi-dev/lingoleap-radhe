@@ -1,9 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Check, Lock, Play, Star } from 'lucide-react';
+import { Check, Lock, Play, Star, TrendingUp } from 'lucide-react';
 import { ALL_LESSONS, UNITS } from '../data/curriculum';
 import { useAppStore } from '../store/useAppStore';
 import type { Lesson, Unit } from '../types/curriculum';
+import { evaluateAdaptiveProfile } from '../utils/adaptive';
 import { sfx } from '../utils/sound';
 import { Mascot } from './Mascot';
 
@@ -45,7 +46,13 @@ const UNIT_THEMES: Record<
 const NODE_OFFSETS = [0, -44, 44];
 
 export const SkillTree: React.FC<SkillTreeProps> = ({ onStartLesson }) => {
-  const completedLessons = useAppStore((s) => s.completedLessons);
+  const { completedLessons, xp, startingLevel, mistakes } = useAppStore();
+  const adaptive = evaluateAdaptiveProfile(
+    completedLessons,
+    xp,
+    startingLevel,
+    mistakes.length
+  );
 
   // Determine the first uncompleted lesson globally so it's the "current" active node
   const firstUncompletedId =
@@ -53,6 +60,37 @@ export const SkillTree: React.FC<SkillTreeProps> = ({ onStartLesson }) => {
 
   return (
     <div className="max-w-2xl mx-auto pb-20 space-y-10">
+      {/* Adaptive Level Progress Banner */}
+      <div className="rounded-3xl border-2 border-slate-200 bg-slate-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-[#58cc02] text-white font-black flex items-center justify-center shadow-[0_3px_0_#46a302] shrink-0">
+            {adaptive.level}
+          </div>
+          <div>
+            <div className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+              <TrendingUp className="w-4 h-4 text-[#58cc02]" />
+              {adaptive.title} • {adaptive.completedCount}/{ALL_LESSONS.length} Lessons
+            </div>
+            <div className="text-xs font-semibold text-slate-500">
+              {adaptive.titleHi} • Avg Accuracy: {adaptive.avgAccuracy}%
+            </div>
+          </div>
+        </div>
+        {adaptive.nextLevel && (
+          <div className="w-full sm:w-40 space-y-1">
+            <div className="flex justify-between text-[11px] font-black text-slate-500">
+              <span>Next: {adaptive.nextLevel}</span>
+              <span>{adaptive.progressToNextPct}%</span>
+            </div>
+            <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#58cc02] rounded-full transition-all duration-500"
+                style={{ width: `${adaptive.progressToNextPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
       {UNITS.map((unit) => {
         const theme = UNIT_THEMES[unit.color];
 

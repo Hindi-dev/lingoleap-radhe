@@ -9,11 +9,16 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  TrendingUp,
   Zap,
 } from 'lucide-react';
 import { ALL_LESSONS, UNITS } from '../data/curriculum';
 import { useAppStore } from '../store/useAppStore';
 import type { Exercise, Lesson } from '../types/curriculum';
+import {
+  buildAdaptivePracticeExercises,
+  evaluateAdaptiveProfile,
+} from '../utils/adaptive';
 import { sfx } from '../utils/sound';
 import { Mascot } from './Mascot';
 
@@ -26,7 +31,23 @@ function pickRandom(exercises: Exercise[], count: number): Exercise[] {
 }
 
 export const PracticeHub: React.FC<PracticeHubProps> = ({ onStartPractice }) => {
-  const { mistakes, hearts, maxHearts, gems, refillHeartsWithGems } = useAppStore();
+  const {
+    mistakes,
+    hearts,
+    maxHearts,
+    gems,
+    xp,
+    completedLessons,
+    startingLevel,
+    refillHeartsWithGems,
+  } = useAppStore();
+
+  const adaptive = evaluateAdaptiveProfile(
+    completedLessons,
+    xp,
+    startingLevel,
+    mistakes.length
+  );
 
   const launchDrill = (
     id: string,
@@ -144,6 +165,69 @@ export const PracticeHub: React.FC<PracticeHubProps> = ({ onStartPractice }) => 
           </p>
         </div>
         <Mascot mood="happy" size={72} className="shrink-0" />
+      </div>
+
+      {/* Adaptive Smart Practice Card */}
+      <div className="rounded-3xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-sky-50 p-6 space-y-4 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#58cc02] text-white flex items-center justify-center font-black text-lg shadow-[0_3px_0_#46a302] shrink-0">
+              {adaptive.level}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-lg font-black text-slate-800">{adaptive.title}</h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black">
+                  <TrendingUp className="w-3 h-3" /> {adaptive.avgAccuracy}% Accuracy
+                </span>
+              </div>
+              <p className="text-xs font-bold text-emerald-700">{adaptive.titleHi}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-extrabold text-slate-500">
+            <span>
+              {adaptive.nextLevel
+                ? `Progress to ${adaptive.nextLevel}`
+                : 'Maximum Level Reached!'}
+            </span>
+            <span>{adaptive.progressToNextPct}%</span>
+          </div>
+          <div className="h-3 bg-slate-200 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#58cc02] rounded-full transition-all duration-500"
+              style={{ width: `${adaptive.progressToNextPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="text-xs font-semibold text-slate-600 bg-white/80 rounded-2xl p-3 border border-slate-200">
+          <p className="font-bold text-slate-800">{adaptive.recommendation}</p>
+          <p className="text-slate-500 mt-0.5">{adaptive.recommendationHi}</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            sfx.tap();
+            const exercises = buildAdaptivePracticeExercises(adaptive, mistakes);
+            onStartPractice({
+              id: `adaptive-${adaptive.level}`,
+              unitId: 'practice',
+              title: `Adaptive Practice (${adaptive.level})`,
+              titleHi: `${adaptive.level} स्तर के अनुसार अभ्यास`,
+              description: adaptive.recommendation,
+              xpReward: 15,
+              exercises,
+            });
+          }}
+          className="w-full py-4 rounded-2xl font-black uppercase tracking-wide btn-3d btn-3d-green cursor-pointer flex items-center justify-center gap-2"
+        >
+          <Sparkles className="w-5 h-5" />
+          Start {adaptive.level} Smart Practice (+1 ❤️)
+        </button>
       </div>
 
       {/* Heart Status Card */}
