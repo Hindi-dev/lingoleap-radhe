@@ -17,6 +17,7 @@ import { useAppStore } from '../store/useAppStore';
 import type { Exercise, Lesson } from '../types/curriculum';
 import { sfx } from '../utils/sound';
 import { getRandomCompletionPraise, getRandomPraise, type PraisePhrase } from '../utils/praise';
+import { analyzeSpokenEnglish, type SpeakingAnalysis } from '../utils/speakingFeedback';
 import {
   isSpeechRecognitionSupported,
   normalizeText,
@@ -56,6 +57,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   const [micError, setMicError] = useState<string | null>(null);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [speakingAnalysis, setSpeakingAnalysis] = useState<SpeakingAnalysis | null>(null);
 
   const [status, setStatus] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [correctCount, setCorrectCount] = useState(0);
@@ -104,6 +106,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
     setMicError(null);
     setIsAudioPlaying(false);
     setAudioError(null);
+    setSpeakingAnalysis(null);
     setStatus('idle');
 
     if (exercise?.type === 'listening' && exercise.audioText) {
@@ -156,13 +159,20 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   const handleCheck = () => {
     if (!exercise || status !== 'idle') return;
     const userAns = getUserAnswerString();
-    const normUser = normalizeText(userAns);
-    const validSet = [
-      exercise.correctAnswer,
-      ...(exercise.acceptedAnswers ?? []),
-    ].map(normalizeText);
 
-    const isCorrect = validSet.includes(normUser);
+    let isCorrect = false;
+    if (exercise.type === 'speaking') {
+      const analysis = analyzeSpokenEnglish(exercise.correctAnswer, userAns);
+      setSpeakingAnalysis(analysis);
+      isCorrect = analysis.isPass;
+    } else {
+      const normUser = normalizeText(userAns);
+      const validSet = [
+        exercise.correctAnswer,
+        ...(exercise.acceptedAnswers ?? []),
+      ].map(normalizeText);
+      isCorrect = validSet.includes(normUser);
+    }
 
     if (isCorrect) {
       sfx.correct();
@@ -541,30 +551,66 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
             {exercise.type === 'speaking' && (
               <div className="space-y-4 pt-2 text-center">
                 <div className="flex flex-col items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={status !== 'idle' || isListeningMic}
-                    onClick={handleStartMic}
-                    className={`w-full max-w-sm py-4 px-6 rounded-2xl font-extrabold text-base flex items-center justify-center gap-3 btn-3d cursor-pointer ${
-                      isListeningMic ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
-                    }`}
-                  >
-                    {isListeningMic ? (
-                      <>
-                        <MicOff className="w-5 h-5" />
-                        Listening... Speak now
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="w-5 h-5" />
-                        Tap to Speak
-                      </>
+                  <div className="flex items-center gap-2.5 w-full max-w-sm">
+                    <button
+                      type="button"
+                      disabled={status !== 'idle' || isListeningMic}
+                      onClick={handleStartMic}
+                      className={`flex-1 py-4 px-6 rounded-2xl font-extrabold text-base flex items-center justify-center gap-3 btn-3d cursor-pointer ${
+                        isListeningMic ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
+                      }`}
+                    >
+                      {isListeningMic ? (
+                        <>
+                          <MicOff className="w-5 h-5" />
+                          Listening... Speak now
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-5 h-5" />
+                          Tap to Speak
+                        </>
+                      )}
+                    </button>
+
+                    {exercise.audioText && (
+                      <button
+                        type="button"
+                        onClick={() => playExerciseAudio(exercise.audioText!, true)}
+                        className="py-4 px-4 rounded-2xl btn-3d btn-3d-white text-sky-600 flex items-center justify-center cursor-pointer"
+                        title="Hear slow pronunciation first"
+                      >
+                        <Turtle className="w-5 h-5" />
+                      </button>
                     )}
-                  </button>
+                  </div>
 
                   {spokenTranscript && (
                     <div className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">
                       Heard: &ldquo;{spokenTranscript}&rdquo;
+                    </div>
+                  )}
+
+                  {speakingAnalysis && (
+                    <div className="w-full max-w-md rounded-2xl border-2 border-slate-200 bg-slate-50 p-3.5 text-left space-y-2">
+                      <div className="flex items-center justify-between text-xs font-black text-slate-600">
+                        <span>Word Match</span>
+                        <span>{speakingAnalysis.accuracyPct}%</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {speakingAnalysis.wordResults.map((wr, i) => (
+                          <span
+                            key={`${wr.word}-${i}`}
+                            className={`px-2 py-0.5 rounded-lg text-xs font-extrabold ${
+                              wr.matched
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-amber-100 text-amber-800 underline decoration-wavy'
+                            }`}
+                          >
+                            {wr.word}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -653,6 +699,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   >
                     {exercise.explanationHi}
                   </p>
+                  {speakingAnalysis && (
+                    <div className="mt-2 pt-2 border-t border-black/10 text-xs font-bold text-slate-700 space-y-0.5">
+                      <p>💡 Fluency Tip: {speakingAnalysis.suggestionEn}</p>
+                      <p className="text-slate-600">{speakingAnalysis.suggestionHi}</p>
+                    </div>
+                  )}
                 </div>
               </div>
 
