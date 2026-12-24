@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BookCheck,
   Dumbbell,
+  FileText,
   Flame,
   Headphones,
   Heart,
@@ -26,6 +27,7 @@ import { Mascot } from './Mascot';
 interface PracticeHubProps {
   onStartPractice: (lesson: Lesson) => void;
   onStartNewspaperVocab?: () => void;
+  onStartCefrWrittenTest?: () => void;
 }
 
 function pickRandom(exercises: Exercise[], count: number): Exercise[] {
@@ -35,6 +37,7 @@ function pickRandom(exercises: Exercise[], count: number): Exercise[] {
 export const PracticeHub: React.FC<PracticeHubProps> = ({
   onStartPractice,
   onStartNewspaperVocab,
+  onStartCefrWrittenTest,
 }) => {
   const {
     mistakes,
@@ -171,6 +174,38 @@ export const PracticeHub: React.FC<PracticeHubProps> = ({
         </div>
         <Mascot mood="happy" size={72} className="shrink-0" />
       </div>
+
+      {/* CEFR Written Level-Check Test Generator Card */}
+      {onStartCefrWrittenTest && (
+        <div className="rounded-3xl border-2 border-teal-300 bg-gradient-to-br from-teal-50 via-white to-emerald-50 p-5 space-y-3 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-[0_3px_0_#0f766e]">
+                <FileText className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-800">
+                  CEFR लिखित स्तर परीक्षण (Written Test Generator)
+                </h3>
+                <p className="text-xs font-bold text-teal-700">
+                  नवीनतम CEFR दिशानिर्देशों (A1–C1) पर आधारित नया लिखित टेस्ट जनरेट करें, प्रिंट/कॉपी करें और तुरंत स्कोर पाएं!
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sfx.tap();
+              onStartCefrWrittenTest();
+            }}
+            className="w-full py-3.5 rounded-2xl font-black uppercase tracking-wide btn-3d btn-3d-green cursor-pointer"
+          >
+            CEFR लिखित टेस्ट जनरेट करें (Generate Written Test)
+          </button>
+        </div>
+      )}
 
       {/* Newspaper Vocabulary Enhancement Test Card */}
       {onStartNewspaperVocab && (

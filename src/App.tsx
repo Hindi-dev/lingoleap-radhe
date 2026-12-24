@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AskCoachDrawer } from './components/AskCoachDrawer';
+import { CefrWrittenTest } from './components/CefrWrittenTest';
 import { CoachMode } from './components/CoachMode';
 import { GamesHub } from './components/GamesHub';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -68,6 +69,7 @@ export function App() {
     ruleId?: string;
   } | null>(null);
   const [showNewspaperTest, setShowNewspaperTest] = useState(false);
+  const [showCefrWrittenTest, setShowCefrWrittenTest] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<{
     prompt: () => Promise<void>;
@@ -151,6 +153,15 @@ export function App() {
         isPractice={activeSession.isPractice}
         onExit={() => setActiveSession(null)}
       />
+    );
+  }
+
+  if (showCefrWrittenTest) {
+    return (
+      <>
+        <CefrWrittenTest onExit={() => setShowCefrWrittenTest(false)} />
+        <AskCoachDrawer />
+      </>
     );
   }
 
@@ -384,6 +395,7 @@ export function App() {
                 setActiveSession({ lesson, isPractice: true })
               }
               onStartNewspaperVocab={() => setShowNewspaperTest(true)}
+              onStartCefrWrittenTest={() => setShowCefrWrittenTest(true)}
             />
           )}
           {activeTab === 'phrasebook' && <Phrasebook />}
