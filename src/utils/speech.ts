@@ -1,7 +1,17 @@
 // Web Speech API utilities for English pronunciation (TTS) and speaking exercises
+import type { EnglishAccent } from '../types/bhashasetu';
 
+let currentAccent: EnglishAccent = 'en-IN';
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let speakTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function setSpeechAccent(accent: EnglishAccent): void {
+  currentAccent = accent;
+}
+
+export function getSpeechAccent(): EnglishAccent {
+  return currentAccent;
+}
 
 // Pre-warm voices list on browsers where getVoices() loads asynchronously
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -45,16 +55,21 @@ export function speakEnglish(
 
     const utterance = new SpeechSynthesisUtterance(text);
     activeUtterance = utterance; // Prevent premature garbage collection in Chrome
-    utterance.lang = 'en-US';
+    utterance.lang = currentAccent;
     utterance.rate = slow ? 0.65 : 0.95;
     utterance.pitch = 1.0;
     utterance.volume = 1.0;
 
     const voices = synth.getVoices();
+    const targetLower = currentAccent.toLowerCase();
     const preferred =
-      voices.find((v) => v.lang === 'en-US' && v.name.includes('Natural')) ||
-      voices.find((v) => v.lang === 'en-US') ||
-      voices.find((v) => v.lang === 'en-IN') ||
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase() === targetLower &&
+          (v.name.includes('Natural') || v.name.includes('Google'))
+      ) ||
+      voices.find((v) => v.lang.toLowerCase() === targetLower) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(targetLower)) ||
       voices.find((v) => v.lang.startsWith('en'));
 
     if (preferred) {
@@ -142,7 +157,7 @@ export function startEnglishRecognition(
   }
 
   const recognition = new Ctor();
-  recognition.lang = 'en-US';
+  recognition.lang = currentAccent;
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
 

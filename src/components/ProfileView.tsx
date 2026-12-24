@@ -14,7 +14,9 @@ import {
 import { ALL_LESSONS } from '../data/curriculum';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useAppStore } from '../store/useAppStore';
+import type { EnglishAccent } from '../types/bhashasetu';
 import { sfx } from '../utils/sound';
+import { speakEnglish } from '../utils/speech';
 import { Mascot } from './Mascot';
 
 const MOCK_LEAGUE = [
@@ -40,10 +42,12 @@ export const ProfileView: React.FC = () => {
     showEnglishGloss,
     showIpa,
     dailyReminderEnabled,
+    englishAccent,
     toggleSound,
     toggleEnglishGloss,
     toggleIpa,
     toggleDailyReminder,
+    setEnglishAccent,
     setDailyGoal,
     reopenPlacementTest,
     resetProgress,
@@ -234,6 +238,38 @@ export const ProfileView: React.FC = () => {
           >
             {showIpa ? 'चालू (ON)' : 'बंद (OFF)'}
           </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="font-bold text-sm text-slate-700">
+            अंग्रेज़ी उच्चारण लहजा (English Accent)
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'en-IN', label: '🇮🇳 Indian' },
+                { id: 'en-GB', label: '🇬🇧 British' },
+                { id: 'en-US', label: '🇺🇸 American' },
+              ] as { id: EnglishAccent; label: string }[]
+            ).map((acc) => (
+              <button
+                key={acc.id}
+                type="button"
+                onClick={() => {
+                  sfx.tap();
+                  setEnglishAccent(acc.id);
+                  speakEnglish('Hello! Welcome to BhashaSetu.');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                  englishAccent === acc.id
+                    ? 'bg-sky-500 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {acc.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center justify-between">

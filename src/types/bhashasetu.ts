@@ -1,5 +1,7 @@
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2';
 
+export type EnglishAccent = 'en-IN' | 'en-GB' | 'en-US';
+
 export type PracticeMode = 'reading' | 'writing' | 'speaking' | 'coach' | 'superfluency';
 
 export interface WordGloss {

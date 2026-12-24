@@ -33,7 +33,7 @@ import {
 } from './components/UnitPracticeModes';
 import { ALL_LESSONS, UNITS } from './data/curriculum';
 import { useAppStore } from './store/useAppStore';
-import type { CefrLevel, PracticeMode } from './types/bhashasetu';
+import type { CefrLevel, EnglishAccent, PracticeMode } from './types/bhashasetu';
 import type { Lesson } from './types/curriculum';
 import { sfx } from './utils/sound';
 import { speakEnglish } from './utils/speech';
@@ -47,6 +47,8 @@ export function App() {
     currentCefrLevel,
     soundMuted,
     showEnglishGloss,
+    englishAccent,
+    setEnglishAccent,
     streak,
     gems,
     hearts,
@@ -340,7 +342,20 @@ export function App() {
               Welcome, {userName || 'Radhe'} ❤️
             </button>
 
-            <div className="flex items-center gap-3.5 ml-auto">
+            <div className="flex items-center gap-3 ml-auto">
+              <select
+                value={englishAccent}
+                onChange={(e) => {
+                  sfx.tap();
+                  setEnglishAccent(e.target.value as EnglishAccent);
+                }}
+                aria-label="Select English Accent"
+                className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-black text-slate-700 cursor-pointer"
+              >
+                <option value="en-IN">🇮🇳 IN</option>
+                <option value="en-GB">🇬🇧 UK</option>
+                <option value="en-US">🇺🇸 US</option>
+              </select>
               <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 text-xs font-black">
                 {currentCefrLevel}
               </span>

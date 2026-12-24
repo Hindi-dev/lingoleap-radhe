@@ -4,12 +4,14 @@ import { ALL_LESSONS, UNITS } from '../data/curriculum';
 import { EBBINGHAUS_DAYS } from '../data/grammarRules';
 import type {
   CefrLevel,
+  EnglishAccent,
   MistakeItem,
   TutorTurn,
   UserRuleMastery,
 } from '../types/bhashasetu';
 import type { Exercise } from '../types/curriculum';
 import { sfx } from '../utils/sound';
+import { setSpeechAccent } from '../utils/speech';
 
 export type StartingLevel = 'A1' | 'A2' | 'B1' | 'B2';
 
@@ -26,6 +28,7 @@ interface AppState {
   showEnglishGloss: boolean;
   showIpa: boolean;
   dailyReminderEnabled: boolean;
+  englishAccent: EnglishAccent;
 
   xp: number;
   dailyXp: number;
@@ -71,6 +74,7 @@ interface AppState {
   toggleEnglishGloss: () => void;
   toggleIpa: () => void;
   toggleDailyReminder: () => void;
+  setEnglishAccent: (accent: EnglishAccent) => void;
   recordRuleMastery: (
     ruleId: string,
     step: number,
@@ -115,6 +119,7 @@ export const useAppStore = create<AppState>()(
       showEnglishGloss: true,
       showIpa: true,
       dailyReminderEnabled: false,
+      englishAccent: 'en-IN',
 
       xp: 0,
       dailyXp: 0,
@@ -329,6 +334,11 @@ export const useAppStore = create<AppState>()(
       toggleDailyReminder: () =>
         set((state) => ({ dailyReminderEnabled: !state.dailyReminderEnabled })),
 
+      setEnglishAccent: (englishAccent) => {
+        setSpeechAccent(englishAccent);
+        set({ englishAccent });
+      },
+
       recordRuleMastery: (ruleId, step, passed, score) => {
         const prev = get().ruleMastery[ruleId];
         const nextStage = passed
@@ -386,6 +396,7 @@ export const useAppStore = create<AppState>()(
       onRehydrateStorage: () => (state) => {
         if (state) {
           sfx.setMuted(state.soundMuted);
+          if (state.englishAccent) setSpeechAccent(state.englishAccent);
         }
       },
     }
