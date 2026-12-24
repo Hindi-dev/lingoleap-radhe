@@ -6,6 +6,7 @@ import {
   Headphones,
   Heart,
   HelpCircle,
+  Newspaper,
   Play,
   RotateCcw,
   Sparkles,
@@ -24,13 +25,17 @@ import { Mascot } from './Mascot';
 
 interface PracticeHubProps {
   onStartPractice: (lesson: Lesson) => void;
+  onStartNewspaperVocab?: () => void;
 }
 
 function pickRandom(exercises: Exercise[], count: number): Exercise[] {
   return [...exercises].sort(() => Math.random() - 0.5).slice(0, count);
 }
 
-export const PracticeHub: React.FC<PracticeHubProps> = ({ onStartPractice }) => {
+export const PracticeHub: React.FC<PracticeHubProps> = ({
+  onStartPractice,
+  onStartNewspaperVocab,
+}) => {
   const {
     mistakes,
     hearts,
@@ -166,6 +171,38 @@ export const PracticeHub: React.FC<PracticeHubProps> = ({ onStartPractice }) => 
         </div>
         <Mascot mood="happy" size={72} className="shrink-0" />
       </div>
+
+      {/* Newspaper Vocabulary Enhancement Test Card */}
+      {onStartNewspaperVocab && (
+        <div className="rounded-3xl border-2 border-indigo-300 bg-gradient-to-br from-indigo-50 via-white to-purple-50 p-5 space-y-3 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-[0_3px_0_#4338ca]">
+                <Newspaper className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-800">
+                  अख़बार शब्दावली टेस्ट (Newspaper Vocab Test)
+                </h3>
+                <p className="text-xs font-bold text-indigo-700">
+                  भारतीय अंग्रेज़ी अख़बारों (The Hindu, Indian Express, TOI) के 12 प्रमुख शब्द सीखें और टेस्ट दें!
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sfx.tap();
+              onStartNewspaperVocab();
+            }}
+            className="w-full py-3.5 rounded-2xl font-black uppercase tracking-wide btn-3d btn-3d-blue cursor-pointer"
+          >
+            शब्दावली टेस्ट शुरू करें (Start Vocab Test)
+          </button>
+        </div>
+      )}
 
       {/* Adaptive Smart Practice Card */}
       <div className="rounded-3xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-sky-50 p-6 space-y-4 shadow-sm">

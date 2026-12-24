@@ -17,6 +17,7 @@ import { CoachMode } from './components/CoachMode';
 import { GamesHub } from './components/GamesHub';
 import { LessonPlayer } from './components/LessonPlayer';
 import { Mascot } from './components/Mascot';
+import { NewspaperVocabTest } from './components/NewspaperVocabTest';
 import { Onboarding } from './components/Onboarding';
 import { Phrasebook } from './components/Phrasebook';
 import { PracticeHub } from './components/PracticeHub';
@@ -62,6 +63,7 @@ export function App() {
     mode: PracticeMode;
     cefrLevel: CefrLevel;
   } | null>(null);
+  const [showNewspaperTest, setShowNewspaperTest] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<{
     prompt: () => Promise<void>;
@@ -146,6 +148,10 @@ export function App() {
         onExit={() => setActiveSession(null)}
       />
     );
+  }
+
+  if (showNewspaperTest) {
+    return <NewspaperVocabTest onExit={() => setShowNewspaperTest(false)} />;
   }
 
   if (activeUnitMode) {
@@ -360,6 +366,7 @@ export function App() {
               onStartPractice={(lesson) =>
                 setActiveSession({ lesson, isPractice: true })
               }
+              onStartNewspaperVocab={() => setShowNewspaperTest(true)}
             />
           )}
           {activeTab === 'phrasebook' && <Phrasebook />}
