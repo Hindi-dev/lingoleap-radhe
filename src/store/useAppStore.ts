@@ -1,16 +1,24 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { ALL_LESSONS } from '../data/curriculum';
+import { ALL_LESSONS, UNITS } from '../data/curriculum';
+import type { CefrLevel, MistakeItem } from '../types/bhashasetu';
 import type { Exercise } from '../types/curriculum';
 import { sfx } from '../utils/sound';
 
-export type StartingLevel = 'A1' | 'A2' | 'B1';
+export type StartingLevel = 'A1' | 'A2' | 'B1' | 'B2';
 
 interface AppState {
   hasOnboarded: boolean;
   userName: string;
   dailyGoalXp: number;
   startingLevel: StartingLevel;
+  currentCefrLevel: CefrLevel;
+  placementScore: number;
+  placementStrengths: string[];
+  placementWeakAreas: string[];
+
+  showEnglishGloss: boolean;
+  showIpa: boolean;
 
   xp: number;
   dailyXp: number;
@@ -25,22 +33,53 @@ interface AppState {
   completedLessons: Record<string, number>;
   /** Exercises the user got wrong, queued for Practice Hub */
   mistakes: Exercise[];
+  /** Spaced-repetition mistake bank */
+  mistakeBank: MistakeItem[];
 
   // Actions
   completeOnboarding: (name: string, dailyGoalXp: number, level: StartingLevel) => void;
+  completePlacementTest: (
+    name: string,
+    placedLevel: CefrLevel,
+    score: number,
+    strengths: string[],
+    weakAreas: string[],
+    missedItems: Omit<MistakeItem, 'repetitions' | 'nextReviewAt'>[]
+  ) => void;
+  reopenPlacementTest: () => void;
   loseHeart: () => void;
   refillHeartsWithGems: () => boolean;
   earnHeartFromPractice: () => void;
   recordMistake: (exercise: Exercise) => void;
   resolveMistake: (exerciseId: string) => void;
+  addMistakeBankItem: (item: Omit<MistakeItem, 'repetitions' | 'nextReviewAt'>) => void;
+  reviewMistakeBankItem: (id: string, recalled: boolean) => void;
   completeLesson: (lessonId: string, earnedXp: number, accuracy: number) => void;
   earnGameReward: (earnedXp: number, earnedGems: number) => void;
   toggleSound: () => void;
+  toggleEnglishGloss: () => void;
+  toggleIpa: () => void;
   setDailyGoal: (xp: number) => void;
   resetProgress: () => void;
 }
 
 const getTodayStr = () => new Date().toISOString().slice(0, 10);
+
+function unlockUnitsUpToLevel(level: CefrLevel): Record<string, number> {
+  const completed: Record<string, number> = {};
+  const levelOrder: Record<CefrLevel, number> = { A1: 1, A2: 2, B1: 3, B2: 4 };
+  const targetRank = levelOrder[level];
+
+  UNITS.forEach((unit) => {
+    const unitRank = levelOrder[unit.level as CefrLevel] ?? 1;
+    if (unitRank < targetRank) {
+      unit.lessons.forEach((lesson) => {
+        completed[lesson.id] = 100;
+      });
+    }
+  });
+  return completed;
+}
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -49,6 +88,13 @@ export const useAppStore = create<AppState>()(
       userName: 'Radhe',
       dailyGoalXp: 30,
       startingLevel: 'A1',
+      currentCefrLevel: 'A1',
+      placementScore: 0,
+      placementStrengths: [],
+      placementWeakAreas: [],
+
+      showEnglishGloss: true,
+      showIpa: true,
 
       xp: 0,
       dailyXp: 0,
@@ -61,29 +107,61 @@ export const useAppStore = create<AppState>()(
 
       completedLessons: {},
       mistakes: [],
+      mistakeBank: [],
 
       completeOnboarding: (name, dailyGoalXp, level) => {
-        const completed: Record<string, number> = {};
-        // If user picks A2 or B1, pre-unlock earlier units so they can jump right in
-        if (level === 'A2' || level === 'B1') {
-          ALL_LESSONS.filter((l) => l.unitId === 'unit-1').forEach((l) => {
-            completed[l.id] = 100;
-          });
-        }
-        if (level === 'B1') {
-          ALL_LESSONS.filter((l) => l.unitId === 'unit-2').forEach((l) => {
-            completed[l.id] = 100;
-          });
-        }
+        const completed = unlockUnitsUpToLevel(level);
         set({
           hasOnboarded: true,
           userName: name.trim() || 'Radhe',
           dailyGoalXp,
           startingLevel: level,
+          currentCefrLevel: level,
           completedLessons: completed,
           lastActiveDate: getTodayStr(),
         });
       },
+
+      completePlacementTest: (
+        name,
+        placedLevel,
+        score,
+        strengths,
+        weakAreas,
+        missedItems
+      ) => {
+        const completed = unlockUnitsUpToLevel(placedLevel);
+        const now = Date.now();
+        const seededBank: MistakeItem[] = missedItems.map((m) => ({
+          ...m,
+          repetitions: 0,
+          nextReviewAt: now,
+        }));
+
+        set((state) => {
+          const existingIds = new Set(state.mistakeBank.map((m) => m.id));
+          const mergedBank = [
+            ...state.mistakeBank,
+            ...seededBank.filter((m) => !existingIds.has(m.id)),
+          ];
+          return {
+            hasOnboarded: true,
+            userName: name.trim() || state.userName || 'Radhe',
+            startingLevel: placedLevel,
+            currentCefrLevel: placedLevel,
+            placementScore: score,
+            placementStrengths: strengths,
+            placementWeakAreas: weakAreas,
+            completedLessons: { ...state.completedLessons, ...completed },
+            mistakeBank: mergedBank,
+            xp: state.xp + 25,
+            dailyXp: state.dailyXp + 25,
+            lastActiveDate: getTodayStr(),
+          };
+        });
+      },
+
+      reopenPlacementTest: () => set({ hasOnboarded: false }),
 
       loseHeart: () =>
         set((state) => ({
@@ -106,8 +184,27 @@ export const useAppStore = create<AppState>()(
 
       recordMistake: (exercise) =>
         set((state) => {
-          if (state.mistakes.some((m) => m.id === exercise.id)) return state;
-          return { mistakes: [...state.mistakes, exercise] };
+          const nextMistakes = state.mistakes.some((m) => m.id === exercise.id)
+            ? state.mistakes
+            : [...state.mistakes, exercise];
+
+          const bankId = `mb-${exercise.id}`;
+          const nextBank = state.mistakeBank.some((m) => m.id === bankId)
+            ? state.mistakeBank
+            : [
+                ...state.mistakeBank,
+                {
+                  id: bankId,
+                  conceptTag: exercise.type,
+                  prompt: exercise.prompt,
+                  expectedAnswer: exercise.correctAnswer,
+                  explanationHi: exercise.explanationHi,
+                  repetitions: 0,
+                  nextReviewAt: Date.now(),
+                },
+              ];
+
+          return { mistakes: nextMistakes, mistakeBank: nextBank };
         }),
 
       resolveMistake: (exerciseId) =>
@@ -115,12 +212,61 @@ export const useAppStore = create<AppState>()(
           mistakes: state.mistakes.filter((m) => m.id !== exerciseId),
         })),
 
+      addMistakeBankItem: (item) =>
+        set((state) => {
+          if (state.mistakeBank.some((m) => m.id === item.id)) return state;
+          return {
+            mistakeBank: [
+              ...state.mistakeBank,
+              { ...item, repetitions: 0, nextReviewAt: Date.now() },
+            ],
+          };
+        }),
+
+      reviewMistakeBankItem: (id, recalled) =>
+        set((state) => {
+          if (!recalled) {
+            return {
+              mistakeBank: state.mistakeBank.map((m) =>
+                m.id === id
+                  ? { ...m, repetitions: 0, nextReviewAt: Date.now() + 5 * 60 * 1000 }
+                  : m
+              ),
+            };
+          }
+          const updated = state.mistakeBank
+            .map((m) => {
+              if (m.id !== id) return m;
+              const reps = m.repetitions + 1;
+              if (reps >= 3) return null; // Mastered!
+              const delayMs = reps === 1 ? 12 * 60 * 60 * 1000 : 3 * 24 * 60 * 60 * 1000;
+              return { ...m, repetitions: reps, nextReviewAt: Date.now() + delayMs };
+            })
+            .filter(Boolean) as MistakeItem[];
+          return {
+            mistakeBank: updated,
+            xp: state.xp + 5,
+            dailyXp: state.dailyXp + 5,
+          };
+        }),
+
       completeLesson: (lessonId, earnedXp, accuracy) =>
         set((state) => {
           const today = getTodayStr();
           const isNewDay = state.lastActiveDate !== today;
           const prevBest = state.completedLessons[lessonId] ?? 0;
           const isFirstTime = prevBest === 0;
+          const nextCompleted = {
+            ...state.completedLessons,
+            [lessonId]: Math.max(prevBest, accuracy),
+          };
+
+          // Auto-promote CEFR level as units are completed
+          const completedCount = Object.keys(nextCompleted).length;
+          let nextCefr = state.currentCefrLevel;
+          if (completedCount >= Math.floor(ALL_LESSONS.length * 0.8)) nextCefr = 'B2';
+          else if (completedCount >= Math.floor(ALL_LESSONS.length * 0.5)) nextCefr = 'B1';
+          else if (completedCount >= 5) nextCefr = 'A2';
 
           return {
             xp: state.xp + earnedXp,
@@ -128,10 +274,8 @@ export const useAppStore = create<AppState>()(
             streak: isNewDay ? state.streak + 1 : Math.max(1, state.streak),
             lastActiveDate: today,
             gems: state.gems + (isFirstTime ? 15 : 5),
-            completedLessons: {
-              ...state.completedLessons,
-              [lessonId]: Math.max(prevBest, accuracy),
-            },
+            completedLessons: nextCompleted,
+            currentCefrLevel: nextCefr,
           };
         }),
 
@@ -155,11 +299,20 @@ export const useAppStore = create<AppState>()(
           return { soundMuted: next };
         }),
 
+      toggleEnglishGloss: () =>
+        set((state) => ({ showEnglishGloss: !state.showEnglishGloss })),
+
+      toggleIpa: () => set((state) => ({ showIpa: !state.showIpa })),
+
       setDailyGoal: (dailyGoalXp) => set({ dailyGoalXp }),
 
       resetProgress: () =>
         set({
           hasOnboarded: false,
+          currentCefrLevel: 'A1',
+          placementScore: 0,
+          placementStrengths: [],
+          placementWeakAreas: [],
           xp: 0,
           dailyXp: 0,
           streak: 1,
@@ -168,10 +321,11 @@ export const useAppStore = create<AppState>()(
           gems: 50,
           completedLessons: {},
           mistakes: [],
+          mistakeBank: [],
         }),
     }),
     {
-      name: 'lingoleap-en-hi-v1',
+      name: 'bhashasetu-en-hi-v2',
       onRehydrateStorage: () => (state) => {
         if (state) {
           sfx.setMuted(state.soundMuted);

@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Download, Dumbbell, Flame, Gamepad2, Gem, Heart, Home, User, Volume2, Zap } from 'lucide-react';
+import {
+  BookOpen,
+  Bot,
+  Download,
+  Dumbbell,
+  Flame,
+  Gamepad2,
+  Gem,
+  Heart,
+  Home,
+  User,
+  Volume2,
+  Zap,
+} from 'lucide-react';
+import { CoachMode } from './components/CoachMode';
 import { GamesHub } from './components/GamesHub';
 import { LessonPlayer } from './components/LessonPlayer';
 import { Mascot } from './components/Mascot';
@@ -8,18 +22,27 @@ import { Phrasebook } from './components/Phrasebook';
 import { PracticeHub } from './components/PracticeHub';
 import { ProfileView } from './components/ProfileView';
 import { SkillTree } from './components/SkillTree';
+import {
+  ReadingPracticeMode,
+  SpeakingPracticeMode,
+  WritingPracticeMode,
+} from './components/UnitPracticeModes';
+import { ALL_LESSONS, UNITS } from './data/curriculum';
 import { useAppStore } from './store/useAppStore';
+import type { CefrLevel, PracticeMode } from './types/bhashasetu';
 import type { Lesson } from './types/curriculum';
 import { sfx } from './utils/sound';
 import { speakEnglish } from './utils/speech';
 
-type Tab = 'learn' | 'games' | 'practice' | 'phrasebook' | 'profile';
+type Tab = 'learn' | 'coach' | 'games' | 'practice' | 'phrasebook' | 'profile';
 
 export function App() {
   const {
     hasOnboarded,
     userName,
+    currentCefrLevel,
     soundMuted,
+    showEnglishGloss,
     streak,
     gems,
     hearts,
@@ -27,6 +50,7 @@ export function App() {
     dailyXp,
     dailyGoalXp,
     mistakes,
+    mistakeBank,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<Tab>('learn');
@@ -34,6 +58,11 @@ export function App() {
     lesson: Lesson;
     isPractice: boolean;
   } | null>(null);
+  const [activeUnitMode, setActiveUnitMode] = useState<{
+    mode: PracticeMode;
+    cefrLevel: CefrLevel;
+  } | null>(null);
+
   const [installPrompt, setInstallPrompt] = useState<{
     prompt: () => Promise<void>;
     userChoice: Promise<{ outcome: string }>;
@@ -55,7 +84,7 @@ export function App() {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  // Announce "Welcome Radhe" whenever the app opens (with first-interaction fallback for browser autoplay policies)
+  // Announce "Welcome Radhe" whenever the app opens
   useEffect(() => {
     if (soundMuted || greetedRef.current) return;
 
@@ -94,7 +123,19 @@ export function App() {
   }, [soundMuted, userName]);
 
   if (!hasOnboarded) {
-    return <Onboarding />;
+    return (
+      <Onboarding
+        onStartRecommendedLesson={(placedLevel) => {
+          const targetUnit =
+            UNITS.find((u) => u.level === (placedLevel === 'B2' ? 'B1' : placedLevel)) ||
+            UNITS[0];
+          const firstLesson = targetUnit?.lessons[0] || ALL_LESSONS[0];
+          if (firstLesson) {
+            setActiveSession({ lesson: firstLesson, isPractice: false });
+          }
+        }}
+      />
+    );
   }
 
   if (activeSession) {
@@ -107,36 +148,87 @@ export function App() {
     );
   }
 
-  const dailyPct = Math.min(100, Math.round((dailyXp / Math.max(1, dailyGoalXp)) * 100));
+  if (activeUnitMode) {
+    if (activeUnitMode.mode === 'reading') {
+      return (
+        <ReadingPracticeMode
+          cefrLevel={activeUnitMode.cefrLevel}
+          onExit={() => setActiveUnitMode(null)}
+        />
+      );
+    }
+    if (activeUnitMode.mode === 'writing') {
+      return (
+        <WritingPracticeMode
+          cefrLevel={activeUnitMode.cefrLevel}
+          onExit={() => setActiveUnitMode(null)}
+        />
+      );
+    }
+    if (activeUnitMode.mode === 'speaking') {
+      return (
+        <SpeakingPracticeMode
+          cefrLevel={activeUnitMode.cefrLevel}
+          onExit={() => setActiveUnitMode(null)}
+        />
+      );
+    }
+    return (
+      <CoachMode
+        cefrLevel={activeUnitMode.cefrLevel}
+        onExit={() => setActiveUnitMode(null)}
+      />
+    );
+  }
 
-  const navItems: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'learn', label: 'Learn', icon: <Home className="w-5 h-5" /> },
-    { id: 'games', label: 'Games', icon: <Gamepad2 className="w-5 h-5" /> },
+  if (activeTab === 'coach') {
+    return (
+      <CoachMode
+        cefrLevel={currentCefrLevel}
+        onExit={() => setActiveTab('learn')}
+      />
+    );
+  }
+
+  const dailyPct = Math.min(100, Math.round((dailyXp / Math.max(1, dailyGoalXp)) * 100));
+  const reviewCount = mistakes.length + mistakeBank.length;
+
+  const navItems: {
+    id: Tab;
+    labelHi: string;
+    labelEn: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }[] = [
+    { id: 'learn', labelHi: 'सीखें', labelEn: 'Learn', icon: <Home className="w-5 h-5" /> },
+    { id: 'coach', labelHi: 'AI गुरु', labelEn: 'Coach', icon: <Bot className="w-5 h-5" /> },
+    { id: 'games', labelHi: 'खेल', labelEn: 'Games', icon: <Gamepad2 className="w-5 h-5" /> },
     {
       id: 'practice',
-      label: 'Practice',
+      labelHi: 'अभ्यास',
+      labelEn: 'Practice',
       icon: <Dumbbell className="w-5 h-5" />,
-      badge: mistakes.length > 0 ? mistakes.length : undefined,
+      badge: reviewCount > 0 ? reviewCount : undefined,
     },
-    { id: 'phrasebook', label: 'Phrasebook', icon: <BookOpen className="w-5 h-5" /> },
-    { id: 'profile', label: 'Profile', icon: <User className="w-5 h-5" /> },
+    { id: 'phrasebook', labelHi: 'शब्दकोश', labelEn: 'Words', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'profile', labelHi: 'प्रोफ़ाइल', labelEn: 'Profile', icon: <User className="w-5 h-5" /> },
   ];
 
   return (
     <div className="min-h-screen bg-white flex flex-col md:flex-row">
       {/* Desktop Left Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r-2 border-slate-200 bg-white px-4 py-6 z-20">
-        <div className="flex items-center gap-2.5 px-3 mb-8">
+        <div className="flex items-center gap-2.5 px-3 mb-7">
           <Mascot mood="happy" size={38} />
           <div>
-            <span className="text-2xl font-black tracking-tight text-[#58cc02]">LingoLeap</span>
+            <span className="text-2xl font-black tracking-tight text-[#58cc02]">भाषासेतु</span>
             <span className="block text-[10px] font-extrabold uppercase tracking-wider text-rose-500">
-              For Radhe ❤️ • English ↔ हिन्दी
+              BhashaSetu • For {userName || 'Radhe'} ❤️
             </span>
           </div>
         </div>
 
-        <nav className="space-y-2 flex-1">
+        <nav className="space-y-1.5 flex-1">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -147,15 +239,22 @@ export function App() {
                   sfx.tap();
                   setActiveTab(item.id);
                 }}
-                className={`w-full px-4 py-3 rounded-2xl font-extrabold text-sm uppercase tracking-wide flex items-center justify-between transition cursor-pointer ${
+                className={`w-full px-4 py-2.5 rounded-2xl font-extrabold text-sm flex items-center justify-between transition cursor-pointer ${
                   active
                     ? 'bg-sky-50 text-sky-600 border-2 border-sky-300'
-                    : 'text-slate-500 hover:bg-slate-100 border-2 border-transparent'
+                    : 'text-slate-600 hover:bg-slate-100 border-2 border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-3">
                   {item.icon}
-                  {item.label}
+                  <span>
+                    {item.labelHi}
+                    {showEnglishGloss && (
+                      <span className="text-[11px] font-bold opacity-70 ml-1">
+                        ({item.labelEn})
+                      </span>
+                    )}
+                  </span>
                 </span>
                 {item.badge !== undefined && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[11px] font-black">
@@ -172,7 +271,7 @@ export function App() {
           <div className="flex items-center justify-between text-xs font-black text-slate-600">
             <span className="flex items-center gap-1">
               <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
-              Daily Goal
+              दैनिक लक्ष्य
             </span>
             <span>
               {dailyXp}/{dailyGoalXp} XP
@@ -194,7 +293,7 @@ export function App() {
           <div className="max-w-2xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-2 md:hidden">
               <Mascot mood="happy" size={30} />
-              <span className="font-black text-lg text-[#58cc02]">LingoLeap</span>
+              <span className="font-black text-lg text-[#58cc02]">भाषासेतु</span>
             </div>
 
             <button
@@ -207,7 +306,10 @@ export function App() {
               Welcome, {userName || 'Radhe'} ❤️
             </button>
 
-            <div className="flex items-center gap-4 ml-auto">
+            <div className="flex items-center gap-3.5 ml-auto">
+              <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 text-xs font-black">
+                {currentCefrLevel}
+              </span>
               {installPrompt && (
                 <button
                   type="button"
@@ -216,21 +318,21 @@ export function App() {
                     await installPrompt.userChoice;
                     setInstallPrompt(null);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#58cc02] text-white text-xs font-black shadow-[0_3px_0_#46a302] active:translate-y-0.5 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#58cc02] text-white text-xs font-black shadow-[0_3px_0_#46a302] cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Install App
+                  Install
                 </button>
               )}
-              <div className="flex items-center gap-1.5 font-black text-amber-500" title="Day Streak">
+              <div className="flex items-center gap-1 font-black text-amber-500" title="Day Streak">
                 <Flame className="w-5 h-5 fill-amber-500" />
                 <span>{streak}</span>
               </div>
-              <div className="flex items-center gap-1.5 font-black text-sky-500" title="Gems">
+              <div className="flex items-center gap-1 font-black text-sky-500" title="Gems">
                 <Gem className="w-5 h-5 fill-sky-400" />
                 <span>{gems}</span>
               </div>
-              <div className="flex items-center gap-1.5 font-black text-rose-500" title="Hearts">
+              <div className="flex items-center gap-1 font-black text-rose-500" title="Hearts">
                 <Heart className="w-5 h-5 fill-rose-500" />
                 <span>
                   {hearts}/{maxHearts}
@@ -246,6 +348,9 @@ export function App() {
             <SkillTree
               onStartLesson={(lesson) =>
                 setActiveSession({ lesson, isPractice: false })
+              }
+              onStartUnitMode={(mode, cefrLevel) =>
+                setActiveUnitMode({ mode, cefrLevel })
               }
             />
           )}
@@ -263,7 +368,7 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 flex items-center justify-around py-2 px-2 z-20">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 flex items-center justify-around py-2 px-1 z-20">
         {navItems.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -274,14 +379,14 @@ export function App() {
                 sfx.tap();
                 setActiveTab(item.id);
               }}
-              className={`relative flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl font-extrabold text-[11px] cursor-pointer ${
+              className={`relative flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl font-extrabold text-[10px] cursor-pointer ${
                 active ? 'text-sky-600 bg-sky-50' : 'text-slate-400'
               }`}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span>{item.labelHi}</span>
               {item.badge !== undefined && (
-                <span className="absolute -top-1 right-1 w-4 h-4 rounded-full bg-amber-400 text-amber-950 text-[10px] font-black flex items-center justify-center">
+                <span className="absolute -top-1 right-0.5 w-4 h-4 rounded-full bg-amber-400 text-amber-950 text-[10px] font-black flex items-center justify-center">
                   {item.badge}
                 </span>
               )}
