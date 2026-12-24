@@ -185,7 +185,7 @@ export const PracticeHub: React.FC<PracticeHubProps> = ({
                   अख़बार शब्दावली टेस्ट (Newspaper Vocab Test)
                 </h3>
                 <p className="text-xs font-bold text-indigo-700">
-                  भारतीय अंग्रेज़ी अख़बारों (The Hindu, Indian Express, TOI) के 12 प्रमुख शब्द सीखें और टेस्ट दें!
+                  भारतीय अंग्रेज़ी अख़बारों (The Hindu, Indian Express, TOI) के 500 प्रमुख शब्द (10 श्रेणियाँ, A2–C1) सीखें और टेस्ट दें!
                 </p>
               </div>
             </div>
