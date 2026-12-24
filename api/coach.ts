@@ -42,7 +42,18 @@ function buildLocalFallbackCoach(
   let tipHi = 'आत्मविश्वास के साथ पूरे वाक्य बोलें और छोटे शब्दों (a, the, to) पर ध्यान दें।';
   let tipEn = 'Speak in complete sentences and keep a steady, natural rhythm.';
 
-  if (/\bdiscuss about\b/i.test(lower)) {
+  // Handle Hinglish / code-mixed Hindi-English gracefully without treating code-mixing as an error
+  const hinglishPattern = /\b(main|mujhe|mera|kya|hai|hain|hoon|nahi|kaise|karna|chahiye|kal|aaj|thik|achha|yaar|bhai)\b/i;
+  if (hinglishPattern.test(lower)) {
+    hasCorrection = true;
+    corrected = `Try saying that fully in English: "${trimmed}"`;
+    explanationHi =
+      'आपका Hinglish भाव बिल्कुल सही है! पूरा वाक्य अंग्रेज़ी में बोलने का अभ्यास नीचे देखें।';
+    indianEnglishAlt = 'Could you help me express this in natural English?';
+    tipCategory = 'Hinglish → English';
+    tipHi = 'Hinglish में सोचना सामान्य है—धीरे-धीरे मुख्य क्रियाएं अंग्रेज़ी में बदलें।';
+    tipEn = 'Great intent! Gradually replace Hindi filler words with English equivalents.';
+  } else if (/\bdiscuss about\b/i.test(lower)) {
     corrected = trimmed.replace(/\bdiscuss about\b/gi, 'discuss');
     explanationHi = '"Discuss" के साथ "about" नहीं लगता — सीधे "discuss + topic" बोलें।';
     indianEnglishAlt = 'Let us talk about this topic together.';
@@ -147,9 +158,9 @@ export default async function handler(req: {
   }
 
   try {
-    const systemPrompt = `You are BhashaSetu AI Speaking Coach helping a Hindi speaker learn English at CEFR level ${cefrLevel}.
+    const systemPrompt = `You are BhashaSetu 24/7 AI Speaking Coach helping a Hindi speaker learn English at CEFR level ${cefrLevel}.
 Scenario: "${scenario}".
-Adjust vocabulary and speed expectations to CEFR ${cefrLevel}.
+CRITICAL: Never treat Hinglish / code-mixed Hindi-English replies as errors. Understand the learner's intent warmly, reply naturally in English (scaled to CEFR ${cefrLevel}), and provide a concise Hindi "Sudhar (Correction)" card showing how to express it cleanly in English.
 Respond ONLY with valid JSON matching:
 {
   "reply": "short encouraging reply in English (1-2 sentences)",

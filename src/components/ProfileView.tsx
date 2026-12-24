@@ -39,9 +39,11 @@ export const ProfileView: React.FC = () => {
     soundMuted,
     showEnglishGloss,
     showIpa,
+    dailyReminderEnabled,
     toggleSound,
     toggleEnglishGloss,
     toggleIpa,
+    toggleDailyReminder,
     setDailyGoal,
     reopenPlacementTest,
     resetProgress,
@@ -231,6 +233,26 @@ export const ProfileView: React.FC = () => {
             }`}
           >
             {showIpa ? 'चालू (ON)' : 'बंद (OFF)'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-sm text-slate-700">
+            दैनिक अभ्यास रिमाइंडर (Daily Practice Reminder)
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.tap();
+              toggleDailyReminder();
+            }}
+            className={`px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+              dailyReminderEnabled
+                ? 'bg-emerald-500 text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {dailyReminderEnabled ? 'चालू (ON)' : 'बंद (OFF)'}
           </button>
         </div>
 

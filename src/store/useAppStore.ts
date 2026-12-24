@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { ALL_LESSONS, UNITS } from '../data/curriculum';
-import type { CefrLevel, MistakeItem } from '../types/bhashasetu';
+import { EBBINGHAUS_DAYS } from '../data/grammarRules';
+import type {
+  CefrLevel,
+  MistakeItem,
+  TutorTurn,
+  UserRuleMastery,
+} from '../types/bhashasetu';
 import type { Exercise } from '../types/curriculum';
 import { sfx } from '../utils/sound';
 
@@ -19,6 +25,7 @@ interface AppState {
 
   showEnglishGloss: boolean;
   showIpa: boolean;
+  dailyReminderEnabled: boolean;
 
   xp: number;
   dailyXp: number;
@@ -35,6 +42,10 @@ interface AppState {
   mistakes: Exercise[];
   /** Spaced-repetition mistake bank */
   mistakeBank: MistakeItem[];
+  /** SuperFluency Ebbinghaus rule mastery */
+  ruleMastery: Record<string, UserRuleMastery>;
+  /** 24/7 AI Tutor conversation log */
+  tutorTurns: TutorTurn[];
 
   // Actions
   completeOnboarding: (name: string, dailyGoalXp: number, level: StartingLevel) => void;
@@ -59,6 +70,14 @@ interface AppState {
   toggleSound: () => void;
   toggleEnglishGloss: () => void;
   toggleIpa: () => void;
+  toggleDailyReminder: () => void;
+  recordRuleMastery: (
+    ruleId: string,
+    step: number,
+    passed: boolean,
+    score: number
+  ) => UserRuleMastery;
+  recordTutorTurn: (turn: TutorTurn) => void;
   setDailyGoal: (xp: number) => void;
   resetProgress: () => void;
 }
@@ -95,6 +114,7 @@ export const useAppStore = create<AppState>()(
 
       showEnglishGloss: true,
       showIpa: true,
+      dailyReminderEnabled: false,
 
       xp: 0,
       dailyXp: 0,
@@ -108,6 +128,8 @@ export const useAppStore = create<AppState>()(
       completedLessons: {},
       mistakes: [],
       mistakeBank: [],
+      ruleMastery: {},
+      tutorTurns: [],
 
       completeOnboarding: (name, dailyGoalXp, level) => {
         const completed = unlockUnitsUpToLevel(level);
@@ -303,6 +325,41 @@ export const useAppStore = create<AppState>()(
         set((state) => ({ showEnglishGloss: !state.showEnglishGloss })),
 
       toggleIpa: () => set((state) => ({ showIpa: !state.showIpa })),
+
+      toggleDailyReminder: () =>
+        set((state) => ({ dailyReminderEnabled: !state.dailyReminderEnabled })),
+
+      recordRuleMastery: (ruleId, step, passed, score) => {
+        const prev = get().ruleMastery[ruleId];
+        const nextStage = passed
+          ? Math.min(EBBINGHAUS_DAYS.length - 1, (prev?.repetitionStage ?? -1) + 1)
+          : 0; // Reset to Stage 0 (Day 1) if failed
+        const days = EBBINGHAUS_DAYS[nextStage];
+        const now = Date.now();
+        const nextReviewAt = now + days * 24 * 60 * 60 * 1000;
+
+        const updated: UserRuleMastery = {
+          ruleId,
+          currentStep: step,
+          repetitionStage: nextStage,
+          nextReviewAt,
+          lastScore: score,
+          updatedAt: now,
+        };
+
+        set((state) => ({
+          ruleMastery: {
+            ...state.ruleMastery,
+            [ruleId]: updated,
+          },
+        }));
+        return updated;
+      },
+
+      recordTutorTurn: (turn) =>
+        set((state) => ({
+          tutorTurns: [...state.tutorTurns.slice(-49), turn],
+        })),
 
       setDailyGoal: (dailyGoalXp) => set({ dailyGoalXp }),
 

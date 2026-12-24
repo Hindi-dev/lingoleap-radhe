@@ -13,6 +13,7 @@ import {
   Volume2,
   Zap,
 } from 'lucide-react';
+import { AskCoachDrawer } from './components/AskCoachDrawer';
 import { CoachMode } from './components/CoachMode';
 import { GamesHub } from './components/GamesHub';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -23,6 +24,7 @@ import { Phrasebook } from './components/Phrasebook';
 import { PracticeHub } from './components/PracticeHub';
 import { ProfileView } from './components/ProfileView';
 import { SkillTree } from './components/SkillTree';
+import { SuperFluencyStepper } from './components/SuperFluencyStepper';
 import {
   ReadingPracticeMode,
   SpeakingPracticeMode,
@@ -62,6 +64,8 @@ export function App() {
   const [activeUnitMode, setActiveUnitMode] = useState<{
     mode: PracticeMode;
     cefrLevel: CefrLevel;
+    unitId?: string;
+    ruleId?: string;
   } | null>(null);
   const [showNewspaperTest, setShowNewspaperTest] = useState(false);
 
@@ -155,6 +159,19 @@ export function App() {
   }
 
   if (activeUnitMode) {
+    if (activeUnitMode.mode === 'superfluency') {
+      return (
+        <>
+          <SuperFluencyStepper
+            unitId={activeUnitMode.unitId}
+            cefrLevel={activeUnitMode.cefrLevel}
+            initialRuleId={activeUnitMode.ruleId}
+            onExit={() => setActiveUnitMode(null)}
+          />
+          <AskCoachDrawer />
+        </>
+      );
+    }
     if (activeUnitMode.mode === 'reading') {
       return (
         <ReadingPracticeMode
@@ -355,8 +372,8 @@ export function App() {
               onStartLesson={(lesson) =>
                 setActiveSession({ lesson, isPractice: false })
               }
-              onStartUnitMode={(mode, cefrLevel) =>
-                setActiveUnitMode({ mode, cefrLevel })
+              onStartUnitMode={(mode, cefrLevel, unitId, ruleId) =>
+                setActiveUnitMode({ mode, cefrLevel, unitId, ruleId })
               }
             />
           )}
@@ -401,6 +418,8 @@ export function App() {
           );
         })}
       </nav>
+      {/* Floating 24/7 AI Tutor Drawer accessible from any screen */}
+      <AskCoachDrawer />
     </div>
   );
 }

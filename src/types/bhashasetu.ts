@@ -1,6 +1,6 @@
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2';
 
-export type PracticeMode = 'reading' | 'writing' | 'speaking' | 'coach';
+export type PracticeMode = 'reading' | 'writing' | 'speaking' | 'coach' | 'superfluency';
 
 export interface WordGloss {
   word: string;
@@ -84,4 +84,55 @@ export interface CoachScenario {
   minLevel: CefrLevel;
   openingEn: string;
   openingHi: string;
+}
+
+export interface GrammarRule {
+  id: string;
+  unitId: string;
+  cefrLevel: CefrLevel;
+  title: string;
+  titleHi: string;
+  patternBlocks: string[];
+  patternFormula: string;
+  hindiExplanation: string;
+  exampleEn: string;
+  exampleHi: string;
+  /** Step 2: 2 rapid-fire jumbles/listening drills strictly for this rule */
+  drills: {
+    id: string;
+    type: 'jumble' | 'listening';
+    promptHi: string;
+    audioText: string;
+    wordTiles?: string[];
+    expectedAnswer: string;
+    acceptedAnswers?: string[];
+  }[];
+  /** Step 3: Guided AI Chat prompt eliciting the rule */
+  guidedPromptEn: string;
+  guidedPromptHi: string;
+  targetPatternRegex: string;
+  /** Step 4: 60-second Free Speaking prompt */
+  freeSpeakPromptEn: string;
+  freeSpeakPromptHi: string;
+  usedWellLabel: string;
+  needsPracticeLabel: string;
+}
+
+export interface UserRuleMastery {
+  ruleId: string;
+  currentStep: number; // 1..5
+  repetitionStage: number; // 0..5 -> Ebbinghaus [1, 2, 4, 7, 14, 30] days
+  nextReviewAt: number; // epoch ms
+  lastScore: number; // 0..100
+  updatedAt: number;
+}
+
+export interface TutorTurn {
+  id: string;
+  sessionId: string;
+  userTranscript: string;
+  aiReply: string;
+  hindiCorrection?: string;
+  targetRuleUsed: boolean;
+  createdAt: number;
 }
