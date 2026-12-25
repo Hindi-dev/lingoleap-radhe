@@ -12,18 +12,14 @@ import {
 } from 'lucide-react';
 import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
+import { evaluateGrammarLocally, type SudharCard } from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
 
 interface DrawerMessage {
   id: string;
   role: 'coach' | 'user';
   text: string;
-  sudhar?: {
-    hasCorrection: boolean;
-    corrected: string;
-    explanationHi: string;
-    indianEnglishAlt: string;
-  };
+  sudhar?: SudharCard;
 }
 
 export const AskCoachDrawer: React.FC = () => {
@@ -62,13 +58,13 @@ export const AskCoachDrawer: React.FC = () => {
     ]);
     setLoading(true);
 
-    let aiReply = `Got it! At CEFR ${currentCefrLevel}, that's a great start. Can you tell me a little more?`;
-    let sudhar: DrawerMessage['sudhar'] = {
-      hasCorrection: false,
-      corrected: userText,
-      explanationHi: 'आपका भाव स्पष्ट है! ऐसे ही बोलते रहें।',
-      indianEnglishAlt: userText,
-    };
+    const localFallback = evaluateGrammarLocally(
+      userText,
+      currentCefrLevel,
+      '24/7 Spontaneous Practice'
+    );
+    let aiReply = localFallback.reply;
+    let sudhar: DrawerMessage['sudhar'] = localFallback.sudhar;
 
     try {
       const res = await fetch('/api/coach', {
@@ -86,19 +82,7 @@ export const AskCoachDrawer: React.FC = () => {
         if (data?.sudhar) sudhar = data.sudhar;
       }
     } catch {
-      // Fallback: handle Hinglish warmly without treating code-mixing as an error
-      const isHinglish = /\b(main|mujhe|mera|kya|hai|hoon|nahi|kaise|karna|chahiye|kal|aaj)\b/i.test(
-        userText
-      );
-      if (isHinglish) {
-        sudhar = {
-          hasCorrection: true,
-          corrected: `Try expressing that in English: "${userText}"`,
-          explanationHi:
-            'Hinglish में आपका विचार बिल्कुल सही है! धीरे-धीरे पूरा वाक्य अंग्रेज़ी में बोलने की कोशिश करें।',
-          indianEnglishAlt: 'Could you help me say this in natural English?',
-        };
-      }
+      // Local grammar evaluation already prepared
     }
 
     const coachMsg: DrawerMessage = {
@@ -230,20 +214,33 @@ export const AskCoachDrawer: React.FC = () => {
                         )}
                       </div>
 
-                      {m.sudhar && (
+                      {m.sudhar && m.sudhar.hasCorrection && (
                         <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs space-y-1">
                           <div className="font-black text-amber-800 inline-flex items-center gap-1">
                             <Wand2 className="w-3 h-3" /> सुधार (Sudhar)
                           </div>
+                          {m.sudhar.original && (
+                            <p className="font-bold text-rose-700">
+                              ❌ {m.sudhar.original}
+                            </p>
+                          )}
                           <p className="font-extrabold text-emerald-700">
                             ✅ {m.sudhar.corrected}
                           </p>
                           <p className="font-semibold text-slate-700">
                             {m.sudhar.explanationHi}
                           </p>
-                          <p className="font-bold text-indigo-700 inline-flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> {m.sudhar.indianEnglishAlt}
-                          </p>
+                          {m.sudhar.indianEnglishAlt &&
+                            m.sudhar.indianEnglishAlt !== m.sudhar.corrected && (
+                              <p className="font-bold text-indigo-700 inline-flex items-center gap-1">
+                                <Sparkles className="w-3 h-3" /> {m.sudhar.indianEnglishAlt}
+                              </p>
+                            )}
+                        </div>
+                      )}
+                      {m.sudhar && !m.sudhar.hasCorrection && (
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                          ✅ व्याकरण सही है!
                         </div>
                       )}
                     </div>

@@ -1,4 +1,9 @@
-import type { CefrLevel } from '../types/bhashasetu';
+import type { CefrLevel } from '../src/types/bhashasetu';
+import {
+  evaluateGrammarLocally,
+  type FluencyTip,
+  type SudharCard,
+} from '../src/utils/grammarCoach';
 
 export interface CoachRequestBody {
   userMessage: string;
@@ -10,126 +15,9 @@ export interface CoachRequestBody {
 export interface CoachResponseBody {
   reply: string;
   replyHi: string;
-  sudhar: {
-    hasCorrection: boolean;
-    original: string;
-    corrected: string;
-    explanationHi: string;
-    indianEnglishAlt: string;
-  };
-  fluencyTip: {
-    category: string;
-    tipHi: string;
-    tipEn: string;
-  };
+  sudhar: SudharCard;
+  fluencyTip: FluencyTip;
   source: 'gemini' | 'local-fallback';
-}
-
-function buildLocalFallbackCoach(
-  userMessage: string,
-  cefrLevel: CefrLevel,
-  scenario: string
-): CoachResponseBody {
-  const trimmed = userMessage.trim();
-  const lower = trimmed.toLowerCase();
-
-  // Detect common Indian-English / grammar patterns for helpful Sudhar cards
-  let corrected = trimmed;
-  let explanationHi = 'आपका वाक्य समझ में आ रहा है! थोड़ा और स्वाभाविक बोलने के लिए नीचे दिया विकल्प देखें।';
-  let indianEnglishAlt = trimmed;
-  let hasCorrection = false;
-  let tipCategory = 'Fluency';
-  let tipHi = 'आत्मविश्वास के साथ पूरे वाक्य बोलें और छोटे शब्दों (a, the, to) पर ध्यान दें।';
-  let tipEn = 'Speak in complete sentences and keep a steady, natural rhythm.';
-
-  // Handle Hinglish / code-mixed Hindi-English gracefully without treating code-mixing as an error
-  const hinglishPattern = /\b(main|mujhe|mera|kya|hai|hain|hoon|nahi|kaise|karna|chahiye|kal|aaj|thik|achha|yaar|bhai)\b/i;
-  if (hinglishPattern.test(lower)) {
-    hasCorrection = true;
-    corrected = `Try saying that fully in English: "${trimmed}"`;
-    explanationHi =
-      'आपका Hinglish भाव बिल्कुल सही है! पूरा वाक्य अंग्रेज़ी में बोलने का अभ्यास नीचे देखें।';
-    indianEnglishAlt = 'Could you help me express this in natural English?';
-    tipCategory = 'Hinglish → English';
-    tipHi = 'Hinglish में सोचना सामान्य है—धीरे-धीरे मुख्य क्रियाएं अंग्रेज़ी में बदलें।';
-    tipEn = 'Great intent! Gradually replace Hindi filler words with English equivalents.';
-  } else if (/\bdiscuss about\b/i.test(lower)) {
-    corrected = trimmed.replace(/\bdiscuss about\b/gi, 'discuss');
-    explanationHi = '"Discuss" के साथ "about" नहीं लगता — सीधे "discuss + topic" बोलें।';
-    indianEnglishAlt = 'Let us talk about this topic together.';
-    hasCorrection = true;
-    tipCategory = 'Prepositions';
-    tipHi = 'Verb "discuss" के बाद किसी preposition की ज़रूरत नहीं होती।';
-    tipEn = 'Avoid adding "about" after "discuss".';
-  } else if (/\brevert back\b/i.test(lower)) {
-    corrected = trimmed.replace(/\brevert back\b/gi, 'reply');
-    explanationHi = '"Revert" का अर्थ ही वापस आना होता है, इसलिए "revert back" की जगह "reply" या "get back to you" बोलें।';
-    indianEnglishAlt = 'I will get back to you shortly.';
-    hasCorrection = true;
-    tipCategory = 'Workplace Usage';
-    tipHi = 'ईमेल और बातचीत में "reply" या "get back to you" सबसे पेशेवर लगता है।';
-    tipEn = 'Use "reply" or "get back to you" instead of "revert back".';
-  } else if (/\bi am having\b/i.test(lower) && /\b(doubt|question|problem|car|brother)\b/i.test(lower)) {
-    corrected = trimmed.replace(/\bi am having\b/gi, 'I have');
-    explanationHi = 'स्वामित्व या सवाल बताने के लिए "I am having" की जगह "I have" का प्रयोग होता है।';
-    indianEnglishAlt = 'I have a quick question about this.';
-    hasCorrection = true;
-    tipCategory = 'Tenses';
-    tipHi = 'Stative verbs (have, know, like) के साथ "-ing" रूप से बचें।';
-    tipEn = 'Use Simple Present "I have" for possession or questions.';
-  } else if (/\bi didn'?t went\b/i.test(lower)) {
-    corrected = trimmed.replace(/\bdidn'?t went\b/gi, "didn't go");
-    explanationHi = '"Did not" के बाद हमेशा verb का पहला रूप ("go") आता है, "went" नहीं।';
-    indianEnglishAlt = 'I could not go there yesterday.';
-    hasCorrection = true;
-    tipCategory = 'Tenses';
-    tipHi = 'नियम याद रखें: did / didn\'t + V1 (मूल क्रिया)।';
-    tipEn = 'Always use the base verb after "did" or "didn\'t".';
-  } else if (trimmed.split(/\s+/).length < 4) {
-    corrected = `${trimmed.replace(/[.!?]+$/, '')}, please.`;
-    explanationHi = 'बातचीत को और विनम्र और पूरा बनाने के लिए थोड़ा विस्तार से बोलने की कोशिश करें।';
-    indianEnglishAlt = `Could you help me with ${trimmed.toLowerCase()}?`;
-    hasCorrection = true;
-    tipCategory = 'Fluency';
-    tipHi = 'एक-दो शब्दों के बजाय पूरा वाक्य बोलने की आदत डालें।';
-    tipEn = 'Try expanding short replies into full polite sentences.';
-  }
-
-  const repliesByLevel: Record<CefrLevel, { reply: string; replyHi: string }> = {
-    A1: {
-      reply: `Great try! In "${scenario}", you can say that clearly. What would you like to say next?`,
-      replyHi: 'बहुत अच्छी कोशिश! आप बिल्कुल सही दिशा में हैं। अब आप आगे क्या बोलना चाहेंगे?',
-    },
-    A2: {
-      reply: `Nice response for "${scenario}"! Keep going—tell me one more detail in English.`,
-      replyHi: 'बढ़िया जवाब! अब इसी बातचीत में एक और छोटी जानकारी अंग्रेज़ी में जोड़ें।',
-    },
-    B1: {
-      reply: `Good point! In a real "${scenario}" situation, that works well. How would you respond if someone asked a follow-up question?`,
-      replyHi: 'अच्छा बिंदु! असली बातचीत में यह बहुत उपयोगी है। अगर सामने वाला एक और सवाल पूछे तो आप क्या कहेंगे?',
-    },
-    B2: {
-      reply: `Well articulated! Your phrasing fits "${scenario}" nicely. Let's push it further—can you summarize your main reason in one crisp sentence?`,
-      replyHi: 'बहुत सधा हुआ जवाब! अब अपने मुख्य कारण को एक सटीक वाक्य में संक्षेप में कहें।',
-    },
-  };
-
-  return {
-    ...repliesByLevel[cefrLevel],
-    sudhar: {
-      hasCorrection,
-      original: trimmed,
-      corrected,
-      explanationHi,
-      indianEnglishAlt,
-    },
-    fluencyTip: {
-      category: tipCategory,
-      tipHi,
-      tipEn,
-    },
-    source: 'local-fallback',
-  };
 }
 
 export default async function handler(req: {
@@ -143,8 +31,12 @@ export default async function handler(req: {
     return;
   }
 
-  const { userMessage = '', cefrLevel = 'A1', scenario = 'Daily Conversation' } =
-    req.body || {};
+  const {
+    userMessage = '',
+    cefrLevel = 'A1',
+    scenario = 'Daily Conversation',
+    history = [],
+  } = req.body || {};
 
   if (!userMessage.trim()) {
     res.status(400).json({ error: 'userMessage is required' });
@@ -153,31 +45,56 @@ export default async function handler(req: {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    res.status(200).json(buildLocalFallbackCoach(userMessage, cefrLevel, scenario));
+    res.status(200).json({
+      ...evaluateGrammarLocally(userMessage, cefrLevel, scenario),
+      source: 'local-fallback',
+    });
     return;
   }
 
   try {
-    const systemPrompt = `You are BhashaSetu 24/7 AI Speaking Coach helping a Hindi speaker learn English at CEFR level ${cefrLevel}.
+    const recentHistory = history
+      .slice(-6)
+      .map((h) => `${h.role === 'user' ? 'Learner' : 'Coach'}: ${h.text}`)
+      .join('\n');
+
+    const systemPrompt = `You are BhashaSetu 24/7 AI English Grammar & Speaking Tutor helping a Hindi speaker learn English at CEFR level ${cefrLevel}.
 Scenario: "${scenario}".
-CRITICAL: Never treat Hinglish / code-mixed Hindi-English replies as errors. Understand the learner's intent warmly, reply naturally in English (scaled to CEFR ${cefrLevel}), and provide a concise Hindi "Sudhar (Correction)" card showing how to express it cleanly in English.
+
+STRICT GRAMMAR CHECKING RULES:
+1. Carefully inspect the learner's message for ANY English grammar mistakes: tense errors (e.g. "didn't went", "yesterday I go"), subject-verb agreement (e.g. "he go", "she don't", "I is", "they was", "I am agree"), missing/wrong articles ("a apple", "an book"), wrong prepositions ("discuss about", "good in", "listen me"), plural/uncountable errors ("informations", "childs"), double comparatives ("more better"), or Indian-English redundancies ("revert back", "cousin brother", "myself Name").
+2. If there is ANY grammar error:
+   - You MUST set "sudhar.hasCorrection": true.
+   - NEVER declare the sentence correct, perfect, or right in "reply" or "replyHi". Gently acknowledge what they meant, point out the fix clearly, and encourage them to try again or continue.
+   - Put the exact grammatically correct English sentence in "sudhar.corrected".
+   - Explain the exact grammar rule clearly in Hindi (Devanagari) in "sudhar.explanationHi".
+3. If the learner uses Hinglish / code-mixed Hindi-English:
+   - Do NOT scold them, understand their intent warmly, and set "sudhar.hasCorrection": true with the clean full-English equivalent in "sudhar.corrected" and a helpful Hindi explanation.
+4. ONLY set "sudhar.hasCorrection": false when the learner's English is genuinely grammatically accurate and natural (in that case, set "sudhar.corrected" to the original text).
+
 Respond ONLY with valid JSON matching:
 {
-  "reply": "short encouraging reply in English (1-2 sentences)",
+  "reply": "short encouraging reply in English (1-2 sentences, never falsely praising wrong grammar)",
   "replyHi": "Hindi translation of reply",
   "sudhar": {
     "hasCorrection": boolean,
     "original": "user text",
     "corrected": "grammatically natural English fix",
-    "explanationHi": "clear explanation in Hindi (Devanagari)",
-    "indianEnglishAlt": "1 natural polite Indian-English alternative"
+    "explanationHi": "clear grammar explanation in Hindi (Devanagari)",
+    "indianEnglishAlt": "1 natural polite English alternative"
   },
   "fluencyTip": {
-    "category": "Articles | Tenses | Prepositions | Stress | Fluency",
+    "category": "Articles | Tenses | Prepositions | Subject-Verb Agreement | Stress | Fluency",
     "tipHi": "1 practical tip in Hindi",
     "tipEn": "1 short tip in English"
   }
 }`;
+
+    const promptParts = [systemPrompt];
+    if (recentHistory) {
+      promptParts.push(`Recent conversation:\n${recentHistory}`);
+    }
+    promptParts.push(`Learner said: "${userMessage}"`);
 
     const geminiRes = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
@@ -188,10 +105,13 @@ Respond ONLY with valid JSON matching:
           contents: [
             {
               role: 'user',
-              parts: [{ text: `${systemPrompt}\n\nLearner said: "${userMessage}"` }],
+              parts: [{ text: promptParts.join('\n\n') }],
             },
           ],
-          generationConfig: { responseMimeType: 'application/json' },
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2,
+          },
         }),
       }
     );
@@ -202,9 +122,25 @@ Respond ONLY with valid JSON matching:
 
     const data = await geminiRes.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(rawText);
+    const parsed = JSON.parse(rawText) as Omit<CoachResponseBody, 'source'>;
+
+    // Deterministic safety net: if Gemini missed an obvious grammar error, apply local correction
+    if (!parsed?.sudhar?.hasCorrection) {
+      const localCheck = evaluateGrammarLocally(userMessage, cefrLevel, scenario);
+      if (
+        localCheck.sudhar.hasCorrection &&
+        userMessage.trim().split(/\s+/).length >= 3
+      ) {
+        res.status(200).json({ ...localCheck, source: 'gemini' });
+        return;
+      }
+    }
+
     res.status(200).json({ ...parsed, source: 'gemini' });
   } catch {
-    res.status(200).json(buildLocalFallbackCoach(userMessage, cefrLevel, scenario));
+    res.status(200).json({
+      ...evaluateGrammarLocally(userMessage, cefrLevel, scenario),
+      source: 'local-fallback',
+    });
   }
 }

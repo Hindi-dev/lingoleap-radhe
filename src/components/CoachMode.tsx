@@ -12,26 +12,17 @@ import {
 import { COACH_SCENARIOS } from '../data/bhashasetuData';
 import { useAppStore } from '../store/useAppStore';
 import type { CefrLevel, CoachScenario } from '../types/bhashasetu';
+import {
+  evaluateGrammarLocally,
+  type FluencyTip,
+  type SudharCard,
+} from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
 import {
   isSpeechRecognitionSupported,
   speakEnglish,
   startEnglishRecognition,
 } from '../utils/speech';
-
-interface SudharCard {
-  hasCorrection: boolean;
-  original: string;
-  corrected: string;
-  explanationHi: string;
-  indianEnglishAlt: string;
-}
-
-interface FluencyTip {
-  category: string;
-  tipHi: string;
-  tipEn: string;
-}
 
 interface CoachTurn {
   id: string;
@@ -45,70 +36,6 @@ interface CoachTurn {
 interface CoachModeProps {
   cefrLevel?: CefrLevel;
   onExit: () => void;
-}
-
-function localCoachEval(
-  userMessage: string,
-  cefrLevel: CefrLevel,
-  scenarioTitle: string
-) {
-  const trimmed = userMessage.trim();
-  const lower = trimmed.toLowerCase();
-  let corrected = trimmed;
-  let explanationHi =
-    'आपका वाक्य स्पष्ट है! नीचे दिए गए विकल्प से यह और भी स्वाभाविक लगेगा।';
-  let indianEnglishAlt = trimmed;
-  let hasCorrection = false;
-  let category = 'Fluency';
-  let tipHi = 'बोलते समय शब्दों को जोड़कर स्वाभाविक लय में बोलें।';
-  let tipEn = 'Keep a steady, natural pace when speaking.';
-
-  if (/\bdiscuss about\b/i.test(lower)) {
-    corrected = trimmed.replace(/\bdiscuss about\b/gi, 'discuss');
-    explanationHi = '"Discuss" के साथ "about" नहीं लगता — सीधे "discuss + topic" बोलें।';
-    indianEnglishAlt = 'Let us talk about this topic.';
-    hasCorrection = true;
-    category = 'Prepositions';
-    tipHi = '"Discuss" के बाद किसी preposition की ज़रूरत नहीं होती।';
-    tipEn = 'Avoid "about" after "discuss".';
-  } else if (/\brevert back\b/i.test(lower)) {
-    corrected = trimmed.replace(/\brevert back\b/gi, 'reply');
-    explanationHi = '"Revert back" की जगह "reply" या "get back to you" अधिक पेशेवर है।';
-    indianEnglishAlt = 'I will get back to you soon.';
-    hasCorrection = true;
-    category = 'Workplace';
-    tipHi = 'ईमेल/मीटिंग में "get back to you" का उपयोग करें।';
-    tipEn = 'Use "reply" or "get back to you".';
-  } else if (/\bi am having\b/i.test(lower)) {
-    corrected = trimmed.replace(/\bi am having\b/gi, 'I have');
-    explanationHi = 'स्वामित्व या सवाल के लिए "I am having" नहीं, "I have" बोलें।';
-    indianEnglishAlt = 'I have a quick question.';
-    hasCorrection = true;
-    category = 'Tenses';
-    tipHi = '"Have" जैसे stative verbs में "-ing" न लगाएं।';
-    tipEn = 'Use Simple Present "I have".';
-  } else if (trimmed.split(/\s+/).length < 4) {
-    corrected = `${trimmed.replace(/[.!?]+$/, '')}, please.`;
-    explanationHi = 'छोटे जवाब को पूरा और विनम्र वाक्य बनाकर बोलने का अभ्यास करें।';
-    indianEnglishAlt = `Could you please help me with ${trimmed.toLowerCase()}?`;
-    hasCorrection = true;
-    category = 'Fluency';
-    tipHi = 'कम से कम 5–6 शब्दों का पूरा वाक्य बोलने की कोशिश करें।';
-    tipEn = 'Expand short phrases into complete polite sentences.';
-  }
-
-  return {
-    reply: `Great! In "${scenarioTitle}" (Level ${cefrLevel}), that keeps the conversation moving. What would you like to say next?`,
-    replyHi: 'बहुत बढ़िया! बातचीत को आगे बढ़ाने के लिए अब आपका अगला वाक्य क्या होगा?',
-    sudhar: {
-      hasCorrection,
-      original: trimmed,
-      corrected,
-      explanationHi,
-      indianEnglishAlt,
-    },
-    fluencyTip: { category, tipHi, tipEn },
-  };
 }
 
 export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
@@ -187,7 +114,7 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
         if (!res.ok) throw new Error('API unavailable');
         result = await res.json();
       } catch {
-        result = localCoachEval(userText, activeLevel, scenario.titleEn);
+        result = evaluateGrammarLocally(userText, activeLevel, scenario.titleEn);
       }
 
       const coachTurn: CoachTurn = {
@@ -202,7 +129,11 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
       setMessages((prev) => [...prev, coachTurn]);
       speakEnglish(result.reply, activeLevel === 'A1');
       earnGameReward(10, 2);
-      sfx.correct();
+      if (result.sudhar?.hasCorrection) {
+        sfx.tap();
+      } else {
+        sfx.correct();
+      }
     } finally {
       setLoading(false);
     }
@@ -303,20 +234,33 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
                 )}
 
                 {/* Sudhar (Correction) Card */}
-                {m.sudhar && (
+                {m.sudhar && m.sudhar.hasCorrection && (
                   <div className="mt-3 rounded-2xl border-2 border-amber-200 bg-amber-50 p-3.5 space-y-1.5 text-left">
                     <div className="text-xs font-black uppercase text-amber-800 flex items-center gap-1.5">
                       <Wand2 className="w-3.5 h-3.5" /> सुधार (Sudhar / Correction)
                     </div>
+                    {m.sudhar.original && (
+                      <p className="text-xs font-bold text-rose-700">
+                        ❌ आपका वाक्य: {m.sudhar.original}
+                      </p>
+                    )}
                     <p className="text-xs font-extrabold text-emerald-700">
-                      ✅ बेहतर वाक्य: {m.sudhar.corrected}
+                      ✅ सही वाक्य: {m.sudhar.corrected}
                     </p>
                     <p className="text-xs font-semibold text-slate-700">
                       {m.sudhar.explanationHi}
                     </p>
-                    <p className="text-xs font-bold text-indigo-700">
-                      🇮🇳 स्वाभाविक विकल्प: &ldquo;{m.sudhar.indianEnglishAlt}&rdquo;
-                    </p>
+                    {m.sudhar.indianEnglishAlt &&
+                      m.sudhar.indianEnglishAlt !== m.sudhar.corrected && (
+                        <p className="text-xs font-bold text-indigo-700">
+                          🇮🇳 स्वाभाविक विकल्प: &ldquo;{m.sudhar.indianEnglishAlt}&rdquo;
+                        </p>
+                      )}
+                  </div>
+                )}
+                {m.sudhar && !m.sudhar.hasCorrection && (
+                  <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                    ✅ व्याकरण बिल्कुल सही है!
                   </div>
                 )}
 
