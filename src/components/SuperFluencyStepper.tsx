@@ -20,6 +20,7 @@ import { EBBINGHAUS_DAYS, GRAMMAR_RULES } from '../data/grammarRules';
 import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
 import type { CefrLevel, GrammarRule, UserRuleMastery } from '../types/bhashasetu';
+import { evaluateGrammarLocally } from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
 import { normalizeText } from '../utils/speech';
 
@@ -78,7 +79,13 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
   // Step 3: Guided AI Chat state
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<
-    { role: 'ai' | 'user'; text: string; correctionHi?: string; ruleUsed?: boolean }[]
+    {
+      role: 'ai' | 'user';
+      text: string;
+      corrected?: string;
+      correctionHi?: string;
+      ruleUsed?: boolean;
+    }[]
   >([
     {
       role: 'ai',
@@ -168,14 +175,28 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
 
     const regex = new RegExp(rule.targetPatternRegex, 'i');
     const usedTarget = regex.test(msg);
-    if (usedTarget) setRuleUsedInChat(true);
 
-    let aiReply = usedTarget
-      ? `Great job using "${rule.title}"! Keep going—can you give one more example?`
-      : `Good try! Remember to use the pattern "${rule.patternFormula}". Try one more sentence!`;
-    let correctionHi = usedTarget
-      ? 'शाबाश! आपने इस नियम का सही प्रयोग किया।'
-      : `टिप: वाक्य में "${rule.patternFormula}" का प्रयोग करें। (Hinglish में भी पूछ सकते हैं!)`;
+    const localEval = evaluateGrammarLocally(
+      msg,
+      rule.cefrLevel,
+      `Guided Grammar Practice: ${rule.title}`
+    );
+
+    let aiReply = localEval.reply;
+    let correctedSentence = localEval.sudhar.hasCorrection
+      ? localEval.sudhar.corrected
+      : undefined;
+    let correctionHi = localEval.sudhar.explanationHi;
+    let hasCorrection = localEval.sudhar.hasCorrection;
+
+    if (!hasCorrection) {
+      aiReply = usedTarget
+        ? `Great job using "${rule.title}"! Keep going—can you give one more example?`
+        : `Good grammar, though remember to use "${rule.patternFormula}". Try one more sentence!`;
+      correctionHi = usedTarget
+        ? 'शाबाश! आपने इस नियम का सही प्रयोग किया।'
+        : `टिप: वाक्य में "${rule.patternFormula}" का प्रयोग करें। (Hinglish में भी पूछ सकते हैं!)`;
+    }
 
     try {
       const res = await fetch('/api/coach', {
@@ -190,16 +211,28 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
       if (res.ok) {
         const data = await res.json();
         if (data?.reply) aiReply = data.reply;
-        if (data?.sudhar?.explanationHi) correctionHi = data.sudhar.explanationHi;
+        if (data?.sudhar) {
+          hasCorrection = Boolean(data.sudhar.hasCorrection);
+          correctedSentence = data.sudhar.hasCorrection ? data.sudhar.corrected : undefined;
+          if (data.sudhar.explanationHi) correctionHi = data.sudhar.explanationHi;
+        }
       }
     } catch {
-      // Local fallback already prepared
+      // Local grammar evaluation already prepared
     }
+
+    if (usedTarget && !hasCorrection) setRuleUsedInChat(true);
 
     setChatMessages((prev) => [
       ...prev,
-      { role: 'user', text: msg, ruleUsed: usedTarget },
-      { role: 'ai', text: aiReply, correctionHi, ruleUsed: usedTarget },
+      { role: 'user', text: msg, ruleUsed: usedTarget && !hasCorrection },
+      {
+        role: 'ai',
+        text: aiReply,
+        corrected: correctedSentence,
+        correctionHi,
+        ruleUsed: usedTarget && !hasCorrection,
+      },
     ]);
 
     recordTutorTurn({
@@ -208,7 +241,7 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
       userTranscript: msg,
       aiReply,
       hindiCorrection: correctionHi,
-      targetRuleUsed: usedTarget,
+      targetRuleUsed: usedTarget && !hasCorrection,
       createdAt: Date.now(),
     });
 
@@ -564,6 +597,11 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
                     }`}
                   >
                     <p className="text-sm font-bold whitespace-pre-line">{m.text}</p>
+                    {m.corrected && (
+                      <p className="text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2">
+                        ✅ सही वाक्य: {m.corrected}
+                      </p>
+                    )}
                     {m.correctionHi && (
                       <p className="text-xs font-bold text-indigo-700 bg-white/80 rounded-xl p-2">
                         💡 {m.correctionHi}
