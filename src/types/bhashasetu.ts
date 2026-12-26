@@ -129,6 +129,15 @@ export interface UserRuleMastery {
   updatedAt: number;
 }
 
+export type MistakeTag =
+  | 'none'
+  | 'tenses'
+  | 'articles'
+  | 'prepositions'
+  | 'subject_verb'
+  | 'hinglish_grammar'
+  | 'fluency';
+
 export interface TutorTurn {
   id: string;
   sessionId: string;
@@ -136,5 +145,15 @@ export interface TutorTurn {
   aiReply: string;
   hindiCorrection?: string;
   targetRuleUsed: boolean;
+  mistakeTag?: MistakeTag;
   createdAt: number;
+}
+
+export interface WritingFeedbackResult {
+  isCorrect: boolean;
+  corrected: string;
+  whyItWorksHi: string;
+  feedbackHi: string;
+  mistake_tag: MistakeTag;
+  source: 'gemini-edge' | 'local-fallback';
 }

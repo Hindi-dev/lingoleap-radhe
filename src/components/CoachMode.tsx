@@ -2,27 +2,24 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bot,
-  Mic,
-  MicOff,
   Send,
   Sparkles,
   Volume2,
   Wand2,
 } from 'lucide-react';
 import { COACH_SCENARIOS } from '../data/bhashasetuData';
+import { useAudioLevel } from '../hooks/useAudioLevel';
+import { callGeminiCoach } from '../services/geminiService';
+import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
 import type { CefrLevel, CoachScenario } from '../types/bhashasetu';
 import {
-  evaluateGrammarLocally,
   type FluencyTip,
   type SudharCard,
 } from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
-import {
-  isSpeechRecognitionSupported,
-  speakEnglish,
-  startEnglishRecognition,
-} from '../utils/speech';
+import { speakEnglish } from '../utils/speech';
+import { MicStatusButton, type MicButtonState } from './MicStatusButton';
 
 interface CoachTurn {
   id: string;
@@ -39,7 +36,13 @@ interface CoachModeProps {
 }
 
 export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
-  const { currentCefrLevel, showEnglishGloss, earnGameReward } = useAppStore();
+  const {
+    currentCefrLevel,
+    showEnglishGloss,
+    earnGameReward,
+    recordTutorTurn,
+    addMistakeBankItem,
+  } = useAppStore();
   const activeLevel = cefrLevel ?? currentCefrLevel;
 
   const [scenario, setScenario] = useState<CoachScenario>(COACH_SCENARIOS[0]);
@@ -52,10 +55,16 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
     },
   ]);
   const [input, setInput] = useState('');
+  const [interimText, setInterimText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [isListening, setIsListening] = useState(false);
+  const [micState, setMicState] = useState<MicButtonState>('idle');
+  const [micError, setMicError] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [transportLabel, setTransportLabel] = useState('Local Mic/Text Mode');
   const stopMicRef = useRef<(() => void) | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const voice = getVoiceAdapter();
+  const audioLevel = useAudioLevel();
 
   useEffect(() => {
     fetch('/api/live-token', {
@@ -91,6 +100,7 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
 
     sfx.tap();
     setInput('');
+    setInterimText('');
     const userTurn: CoachTurn = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -98,24 +108,17 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
     };
     setMessages((prev) => [...prev, userTurn]);
     setLoading(true);
+    setMicState('processing');
 
     try {
-      let result;
-      try {
-        const res = await fetch('/api/coach', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userMessage: userText,
-            cefrLevel: activeLevel,
-            scenario: scenario.titleEn,
-          }),
-        });
-        if (!res.ok) throw new Error('API unavailable');
-        result = await res.json();
-      } catch {
-        result = evaluateGrammarLocally(userText, activeLevel, scenario.titleEn);
-      }
+      const result = await callGeminiCoach({
+        userMessage: userText,
+        cefrLevel: activeLevel,
+        scenario: scenario.titleEn,
+        history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+      });
+
+      setFallbackNotice(result.fallbackNotice || null);
 
       const coachTurn: CoachTurn = {
         id: `c-${Date.now()}`,
@@ -127,7 +130,35 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
       };
 
       setMessages((prev) => [...prev, coachTurn]);
-      speakEnglish(result.reply, activeLevel === 'A1');
+      setMicState('speaking');
+      voice.speak(result.reply, {
+        slow: activeLevel === 'A1',
+        onEnd: () => setMicState('idle'),
+        onError: () => setMicState('idle'),
+      });
+
+      recordTutorTurn({
+        id: `turn-coach-${Date.now()}`,
+        sessionId: `coach-${scenario.id}`,
+        userTranscript: userText,
+        aiReply: result.reply,
+        hindiCorrection: result.sudhar?.explanationHi,
+        targetRuleUsed: !result.sudhar?.hasCorrection,
+        mistakeTag: result.mistake_tag || 'none',
+        createdAt: Date.now(),
+      });
+
+      if (result.mistake_tag && result.mistake_tag !== 'none') {
+        addMistakeBankItem({
+          id: `coach-mode-mb-${Date.now()}`,
+          conceptTag: result.mistake_tag,
+          prompt: userText,
+          expectedAnswer: result.sudhar.corrected,
+          userAnswer: userText,
+          explanationHi: result.sudhar.explanationHi,
+        });
+      }
+
       earnGameReward(10, 2);
       if (result.sudhar?.hasCorrection) {
         sfx.tap();
@@ -139,16 +170,51 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
     }
   };
 
-  const handleMic = () => {
-    if (!isSpeechRecognitionSupported()) return;
-    setIsListening(true);
-    stopMicRef.current = startEnglishRecognition(
+  const stopListening = () => {
+    stopMicRef.current?.();
+    stopMicRef.current = null;
+    audioLevel.stop();
+    setInterimText('');
+    setMicState('idle');
+  };
+
+  const handleMicToggle = async () => {
+    if (micState === 'listening') {
+      stopListening();
+      return;
+    }
+    if (!voice.isRecognitionSupported()) {
+      setMicError('माइक इस ब्राउज़र में उपलब्ध नहीं है — कृपया नीचे टाइप करें।');
+      setMicState('error');
+      return;
+    }
+
+    setMicError(null);
+    setMicState('requesting');
+    await audioLevel.start();
+    setMicState('listening');
+
+    stopMicRef.current = voice.startListening(
       (transcript) => {
+        audioLevel.stop();
+        setInterimText('');
         setInput(transcript);
         handleSend(transcript);
       },
-      () => {},
-      () => setIsListening(false)
+      (err) => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicError(err);
+        setMicState('error');
+      },
+      () => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicState((prev) => (prev === 'listening' ? 'idle' : prev));
+      },
+      (interim) => {
+        setInterimText(interim);
+      }
     );
   };
 
@@ -179,6 +245,11 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
       </header>
 
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-4 space-y-4">
+        {fallbackNotice && (
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 px-3.5 py-2 text-xs font-bold text-amber-800">
+            {fallbackNotice}
+          </div>
+        )}
         {/* Scenario Picker */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           {COACH_SCENARIOS.map((sc) => {
@@ -286,42 +357,46 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
 
       {/* Bottom Input Bar */}
       <footer className="fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 p-3">
-        <div className="max-w-2xl mx-auto flex items-center gap-2">
-          {isSpeechRecognitionSupported() && (
+        <div className="max-w-2xl mx-auto space-y-2">
+          {interimText && (
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-1.5 text-xs font-bold text-sky-800">
+              🎙️ {interimText}
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <MicStatusButton
+              state={micState}
+              levels={audioLevel.levels}
+              errorMessage={micError || audioLevel.error}
+              disabled={loading}
+              compact
+              onToggle={handleMicToggle}
+              onFocusFallbackInput={() => inputRef.current?.focus()}
+            />
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSend();
+              }}
+              placeholder="अंग्रेज़ी में जवाब बोलें या लिखें..."
+              className="flex-1 p-3.5 rounded-2xl border-2 border-slate-200 focus:border-indigo-400 focus:outline-none font-bold text-sm text-slate-800"
+            />
             <button
               type="button"
-              disabled={isListening || loading}
-              onClick={handleMic}
-              className={`p-3.5 rounded-2xl btn-3d cursor-pointer shrink-0 ${
-                isListening ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
+              disabled={!input.trim() || loading}
+              onClick={() => handleSend()}
+              className={`p-3.5 rounded-2xl btn-3d shrink-0 ${
+                input.trim() && !loading
+                  ? 'btn-3d-green cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
               }`}
-              title="Speak your reply"
             >
-              {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+              <Send className="w-5 h-5" />
             </button>
-          )}
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSend();
-            }}
-            placeholder="अंग्रेज़ी में जवाब बोलें या लिखें..."
-            className="flex-1 p-3.5 rounded-2xl border-2 border-slate-200 focus:border-indigo-400 focus:outline-none font-bold text-sm text-slate-800"
-          />
-          <button
-            type="button"
-            disabled={!input.trim() || loading}
-            onClick={() => handleSend()}
-            className={`p-3.5 rounded-2xl btn-3d shrink-0 ${
-              input.trim() && !loading
-                ? 'btn-3d-green cursor-pointer'
-                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-            }`}
-          >
-            <Send className="w-5 h-5" />
-          </button>
+          </div>
         </div>
       </footer>
     </div>

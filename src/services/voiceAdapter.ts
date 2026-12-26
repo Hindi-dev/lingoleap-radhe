@@ -18,7 +18,8 @@ export interface IVoiceAdapter {
   startListening: (
     onResult: (transcript: string) => void,
     onError: (err: string) => void,
-    onEnd: () => void
+    onEnd: () => void,
+    onInterim?: (interim: string) => void
   ) => () => void;
 }
 
@@ -43,9 +44,10 @@ export class BrowserVoiceAdapter implements IVoiceAdapter {
   public startListening(
     onResult: (transcript: string) => void,
     onError: (err: string) => void,
-    onEnd: () => void
+    onEnd: () => void,
+    onInterim?: (interim: string) => void
   ): () => void {
-    return startEnglishRecognition(onResult, onError, onEnd);
+    return startEnglishRecognition(onResult, onError, onEnd, onInterim);
   }
 }
 
@@ -96,10 +98,11 @@ export class CloudVoiceAdapter implements IVoiceAdapter {
   public startListening(
     onResult: (transcript: string) => void,
     onError: (err: string) => void,
-    onEnd: () => void
+    onEnd: () => void,
+    onInterim?: (interim: string) => void
   ): () => void {
     // Uses browser SpeechRecognition by default; can be swapped to MediaRecorder -> /api/voice-stt
-    return this.fallback.startListening(onResult, onError, onEnd);
+    return this.fallback.startListening(onResult, onError, onEnd, onInterim);
   }
 }
 

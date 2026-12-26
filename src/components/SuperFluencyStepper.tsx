@@ -7,8 +7,6 @@ import {
   Bot,
   CalendarClock,
   CheckCircle2,
-  Mic,
-  MicOff,
   Send,
   Sparkles,
   Timer,
@@ -17,12 +15,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { EBBINGHAUS_DAYS, GRAMMAR_RULES } from '../data/grammarRules';
+import { useAudioLevel } from '../hooks/useAudioLevel';
+import { callGeminiCoach } from '../services/geminiService';
 import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
 import type { CefrLevel, GrammarRule, UserRuleMastery } from '../types/bhashasetu';
-import { evaluateGrammarLocally } from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
 import { normalizeText } from '../utils/speech';
+import { MicStatusButton, type MicButtonState } from './MicStatusButton';
 
 interface SuperFluencyStepperProps {
   unitId?: string;
@@ -97,9 +97,12 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
 
   // Step 4: 60s Free Speaking state
   const [freeText, setFreeText] = useState('');
+  const [interimText, setInterimText] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
-  const [isListeningMic, setIsListeningMic] = useState(false);
+  const [micState, setMicState] = useState<MicButtonState>('idle');
+  const [micError, setMicError] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [scorecard, setScorecard] = useState<{
     score: number;
     passed: boolean;
@@ -110,6 +113,8 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
   // Step 5: Mastery schedule result
   const [scheduledMastery, setScheduledMastery] = useState<UserRuleMastery | null>(null);
   const stopMicRef = useRef<(() => void) | null>(null);
+  const freeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const audioLevel = useAudioLevel();
 
   useEffect(() => {
     if (step !== 4 || !timerRunning || secondsLeft <= 0) return;
@@ -176,49 +181,27 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
     const regex = new RegExp(rule.targetPatternRegex, 'i');
     const usedTarget = regex.test(msg);
 
-    const localEval = evaluateGrammarLocally(
-      msg,
-      rule.cefrLevel,
-      `Guided Grammar Practice: ${rule.title}`
-    );
+    const result = await callGeminiCoach({
+      userMessage: msg,
+      cefrLevel: rule.cefrLevel,
+      scenario: `Guided Grammar Practice: ${rule.title}`,
+      targetRuleTitle: rule.title,
+    });
 
-    let aiReply = localEval.reply;
-    let correctedSentence = localEval.sudhar.hasCorrection
-      ? localEval.sudhar.corrected
-      : undefined;
-    let correctionHi = localEval.sudhar.explanationHi;
-    let hasCorrection = localEval.sudhar.hasCorrection;
+    setFallbackNotice(result.fallbackNotice || null);
 
-    if (!hasCorrection) {
+    let aiReply = result.reply;
+    const hasCorrection = Boolean(result.sudhar?.hasCorrection);
+    const correctedSentence = hasCorrection ? result.sudhar.corrected : undefined;
+    let correctionHi = result.sudhar?.explanationHi || '';
+
+    if (!hasCorrection && result.source === 'local-fallback') {
       aiReply = usedTarget
         ? `Great job using "${rule.title}"! Keep going—can you give one more example?`
         : `Good grammar, though remember to use "${rule.patternFormula}". Try one more sentence!`;
       correctionHi = usedTarget
         ? 'शाबाश! आपने इस नियम का सही प्रयोग किया।'
         : `टिप: वाक्य में "${rule.patternFormula}" का प्रयोग करें। (Hinglish में भी पूछ सकते हैं!)`;
-    }
-
-    try {
-      const res = await fetch('/api/coach', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userMessage: msg,
-          cefrLevel: rule.cefrLevel,
-          scenario: `Guided Grammar Practice: ${rule.title}`,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.reply) aiReply = data.reply;
-        if (data?.sudhar) {
-          hasCorrection = Boolean(data.sudhar.hasCorrection);
-          correctedSentence = data.sudhar.hasCorrection ? data.sudhar.corrected : undefined;
-          if (data.sudhar.explanationHi) correctionHi = data.sudhar.explanationHi;
-        }
-      }
-    } catch {
-      // Local grammar evaluation already prepared
     }
 
     if (usedTarget && !hasCorrection) setRuleUsedInChat(true);
@@ -242,23 +225,70 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
       aiReply,
       hindiCorrection: correctionHi,
       targetRuleUsed: usedTarget && !hasCorrection,
+      mistakeTag: result.mistake_tag || 'none',
       createdAt: Date.now(),
     });
+
+    if (result.mistake_tag && result.mistake_tag !== 'none') {
+      addMistakeBankItem({
+        id: `sf-chat-${Date.now()}`,
+        conceptTag: result.mistake_tag,
+        prompt: msg,
+        expectedAnswer: correctedSentence || rule.exampleEn,
+        userAnswer: msg,
+        explanationHi: correctionHi,
+      });
+    }
 
     voice.speak(aiReply, { slow: rule.cefrLevel === 'A1' });
     setChatLoading(false);
   };
 
-  const handleToggleFreeMic = () => {
-    if (!voice.isRecognitionSupported()) return;
+  const stopFreeMic = () => {
+    stopMicRef.current?.();
+    stopMicRef.current = null;
+    audioLevel.stop();
+    setInterimText('');
+    setMicState('idle');
+  };
+
+  const handleToggleFreeMic = async () => {
+    if (micState === 'listening') {
+      stopFreeMic();
+      return;
+    }
+    if (!voice.isRecognitionSupported()) {
+      setMicError('इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है — कृपया नीचे टाइप करें।');
+      setMicState('error');
+      return;
+    }
+    setMicError(null);
     setTimerRunning(true);
-    setIsListeningMic(true);
+    setMicState('requesting');
+    await audioLevel.start();
+    setMicState('listening');
+
     stopMicRef.current = voice.startListening(
       (transcript) => {
+        audioLevel.stop();
+        setInterimText('');
         setFreeText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        setMicState('idle');
       },
-      () => {},
-      () => setIsListeningMic(false)
+      (err) => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicError(err);
+        setMicState('error');
+      },
+      () => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicState((prev) => (prev === 'listening' ? 'idle' : prev));
+      },
+      (interim) => {
+        setInterimText(interim);
+      }
     );
   };
 
@@ -583,6 +613,12 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
               </h2>
             </div>
 
+            {fallbackNotice && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-800">
+                {fallbackNotice}
+              </div>
+            )}
+
             <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
               {chatMessages.map((m, i) => (
                 <div
@@ -669,27 +705,14 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
               <p className="text-sm font-bold text-emerald-700">{rule.freeSpeakPromptHi}</p>
             </div>
 
-            <div className="flex gap-2">
-              {voice.isRecognitionSupported() && (
-                <button
-                  type="button"
-                  disabled={isListeningMic}
-                  onClick={handleToggleFreeMic}
-                  className={`flex-1 py-3.5 rounded-2xl font-black flex items-center justify-center gap-2 btn-3d cursor-pointer ${
-                    isListeningMic ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
-                  }`}
-                >
-                  {isListeningMic ? (
-                    <>
-                      <MicOff className="w-5 h-5" /> सुन रहा हूँ... बोलें
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="w-5 h-5" /> 60s बोलना शुरू करें
-                    </>
-                  )}
-                </button>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <MicStatusButton
+                state={micState}
+                levels={audioLevel.levels}
+                errorMessage={micError || audioLevel.error}
+                onToggle={handleToggleFreeMic}
+                onFocusFallbackInput={() => freeTextareaRef.current?.focus()}
+              />
               {!timerRunning && (
                 <button
                   type="button"
@@ -701,7 +724,14 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
               )}
             </div>
 
+            {interimText && (
+              <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs font-bold text-sky-800">
+                🎙️ {interimText}
+              </div>
+            )}
+
             <textarea
+              ref={freeTextareaRef}
               rows={4}
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}

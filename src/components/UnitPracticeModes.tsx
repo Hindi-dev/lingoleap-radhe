@@ -4,9 +4,9 @@ import {
   BookOpen,
   CheckCircle2,
   Mic,
-  MicOff,
   PenTool,
   RotateCcw,
+  Sparkles,
   Turtle,
   Volume2,
   XCircle,
@@ -16,16 +16,22 @@ import {
   SPEAKING_DRILLS,
   WRITING_PROMPTS,
 } from '../data/bhashasetuData';
+import { NEWSPAPER_VOCAB_500 } from '../data/newspaperVocab500';
+import { useAudioLevel } from '../hooks/useAudioLevel';
+import {
+  callGeminiReadingPassage,
+  callGeminiWriting,
+} from '../services/geminiService';
+import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
-import type { CefrLevel } from '../types/bhashasetu';
+import type { CefrLevel, ReadingPassage, WritingFeedbackResult } from '../types/bhashasetu';
 import { sfx } from '../utils/sound';
 import { analyzeSpokenEnglish } from '../utils/speakingFeedback';
 import {
-  isSpeechRecognitionSupported,
   normalizeText,
   speakEnglish,
-  startEnglishRecognition,
 } from '../utils/speech';
+import { MicStatusButton, type MicButtonState } from './MicStatusButton';
 
 /* ============================================================================
  * 1. READING PRACTICE (Tap-to-Translate + Audio + Comprehension MCQ)
@@ -42,6 +48,9 @@ export const ReadingPracticeMode: React.FC<{
   }, [cefrLevel]);
 
   const [idx, setIdx] = useState(0);
+  const [customPassage, setCustomPassage] = useState<ReadingPassage | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [activeWord, setActiveWord] = useState<{
     word: string;
     meaningHi: string;
@@ -51,8 +60,49 @@ export const ReadingPracticeMode: React.FC<{
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
 
-  const passage = passages[idx % passages.length];
+  const passage = customPassage ?? passages[idx % passages.length];
   const tokens = passage.passageEn.split(/\s+/);
+
+  const handleGenerateFresh = async () => {
+    if (generating) return;
+    sfx.tap();
+    setGenerating(true);
+    setFallbackNotice(null);
+
+    const levelWords = NEWSPAPER_VOCAB_500.filter((w) => w.cefrLevel === cefrLevel);
+    const pool = levelWords.length >= 4 ? levelWords : NEWSPAPER_VOCAB_500;
+    const picked = [...pool].sort(() => Math.random() - 0.5).slice(0, 4);
+
+    const generated = await callGeminiReadingPassage({
+      cefrLevel,
+      targetWords: picked.map((w) => ({
+        word: w.word,
+        englishMeaning: w.englishMeaning,
+        hindiMeaning: w.hindiMeaning,
+      })),
+    });
+
+    setFallbackNotice(generated.fallbackNotice || null);
+    setCustomPassage({
+      id: `gen-${Date.now()}`,
+      unitId: 'generated',
+      cefrLevel,
+      scenario: generated.scenario,
+      titleHi: generated.titleHi,
+      titleEn: generated.titleEn,
+      passageEn: generated.passageEn,
+      glossary: generated.glossary,
+      questionEn: generated.questionEn,
+      questionHi: generated.questionHi,
+      options: generated.options,
+      correctAnswer: generated.correctAnswer,
+      explanationHi: generated.explanationHi,
+    });
+    setChecked(false);
+    setSelectedOption(null);
+    setActiveWord(null);
+    setGenerating(false);
+  };
 
   const handleWordTap = (rawToken: string) => {
     const clean = rawToken.toLowerCase().replace(/[.,!?;:'"’‘“”]/g, '');
@@ -89,15 +139,32 @@ export const ReadingPracticeMode: React.FC<{
       </header>
 
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-4 space-y-6 pb-20">
-        <div>
-          <span className="text-xs font-black uppercase text-emerald-600">
-            {passage.scenario}
-          </span>
-          <h2 className="text-2xl font-black text-slate-800 mt-0.5">{passage.titleHi}</h2>
-          {showEnglishGloss && (
-            <p className="text-xs font-bold text-slate-400">{passage.titleEn}</p>
-          )}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <span className="text-xs font-black uppercase text-emerald-600">
+              {passage.scenario}
+            </span>
+            <h2 className="text-2xl font-black text-slate-800 mt-0.5">{passage.titleHi}</h2>
+            {showEnglishGloss && (
+              <p className="text-xs font-bold text-slate-400">{passage.titleEn}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={generating}
+            onClick={handleGenerateFresh}
+            className="px-3.5 py-2 rounded-xl font-black text-xs btn-3d btn-3d-blue inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {generating ? 'बना रहा है...' : 'नया गद्यांश (Generate Fresh)'}
+          </button>
         </div>
+
+        {fallbackNotice && (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-800">
+            {fallbackNotice}
+          </div>
+        )}
 
         {/* Interactive Passage Card */}
         <div className="rounded-3xl border-2 border-slate-200 bg-slate-50 p-5 space-y-4">
@@ -240,6 +307,8 @@ export const ReadingPracticeMode: React.FC<{
             <button
               type="button"
               onClick={() => {
+                setCustomPassage(null);
+                setFallbackNotice(null);
                 setChecked(false);
                 setSelectedOption(null);
                 setActiveWord(null);
@@ -273,39 +342,56 @@ export const WritingPracticeMode: React.FC<{
   const [idx, setIdx] = useState(0);
   const [textInput, setTextInput] = useState('');
   const [checked, setChecked] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<
+    (WritingFeedbackResult & { fallbackNotice?: string }) | null
+  >(null);
 
   const prompt = prompts[idx % prompts.length];
 
   const diffTokens = useMemo(() => {
     if (!checked) return [];
-    const expectedWords = prompt.expectedAnswer.split(/\s+/);
+    const target = aiFeedback?.corrected || prompt.expectedAnswer;
+    const expectedWords = target.split(/\s+/);
     const userWords = new Set(normalizeText(textInput).split(' ').filter(Boolean));
     return expectedWords.map((w) => ({
       word: w,
       matched: userWords.has(normalizeText(w)),
     }));
-  }, [checked, prompt.expectedAnswer, textInput]);
+  }, [checked, aiFeedback, prompt.expectedAnswer, textInput]);
 
-  const isExactOrAccepted = useMemo(() => {
-    const valid = [prompt.expectedAnswer, ...(prompt.acceptedAnswers ?? [])].map(normalizeText);
-    return valid.includes(normalizeText(textInput));
-  }, [prompt, textInput]);
+  const isCorrectResult = aiFeedback ? aiFeedback.isCorrect : false;
 
-  const handleCheck = () => {
-    if (!textInput.trim()) return;
+  const handleCheck = async () => {
+    if (!textInput.trim() || checking) return;
+    setChecking(true);
+
+    const feedback = await callGeminiWriting({
+      userMessage: textInput.trim(),
+      cefrLevel,
+      promptHi: prompt.promptHi,
+      expectedAnswer: prompt.expectedAnswer,
+      acceptedAnswers: prompt.acceptedAnswers,
+      whyItWorksHi: prompt.whyItWorksHi,
+    });
+
+    setAiFeedback(feedback);
     setChecked(true);
-    if (isExactOrAccepted) {
+    setChecking(false);
+
+    if (feedback.isCorrect) {
       sfx.correct();
       earnGameReward(15, 5);
     } else {
       sfx.wrong();
       addMistakeBankItem({
-        id: `write-${prompt.id}`,
-        conceptTag: prompt.conceptTag,
+        id: `write-${prompt.id}-${Date.now()}`,
+        conceptTag:
+          feedback.mistake_tag !== 'none' ? feedback.mistake_tag : prompt.conceptTag,
         prompt: prompt.promptHi,
-        expectedAnswer: prompt.expectedAnswer,
+        expectedAnswer: feedback.corrected || prompt.expectedAnswer,
         userAnswer: textInput.trim(),
-        explanationHi: prompt.whyItWorksHi,
+        explanationHi: feedback.feedbackHi || prompt.whyItWorksHi,
       });
     }
   };
@@ -369,31 +455,36 @@ export const WritingPracticeMode: React.FC<{
         {!checked ? (
           <button
             type="button"
-            disabled={!textInput.trim()}
+            disabled={!textInput.trim() || checking}
             onClick={handleCheck}
             className={`w-full py-4 rounded-2xl font-black uppercase ${
-              textInput.trim()
+              textInput.trim() && !checking
                 ? 'btn-3d btn-3d-green cursor-pointer'
                 : 'bg-slate-200 text-slate-400 cursor-not-allowed'
             }`}
           >
-            जांचें (Check Writing)
+            {checking ? 'जाँच हो रही है...' : 'जांचें (Check Writing)'}
           </button>
         ) : (
           <div
             className={`rounded-2xl p-5 border-2 space-y-3 ${
-              isExactOrAccepted
+              isCorrectResult
                 ? 'bg-emerald-50 border-emerald-300'
                 : 'bg-amber-50 border-amber-300'
             }`}
           >
+            {aiFeedback?.fallbackNotice && (
+              <div className="rounded-lg bg-white/80 border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                {aiFeedback.fallbackNotice}
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span
                 className={`font-black text-base flex items-center gap-2 ${
-                  isExactOrAccepted ? 'text-emerald-700' : 'text-amber-800'
+                  isCorrectResult ? 'text-emerald-700' : 'text-amber-800'
                 }`}
               >
-                {isExactOrAccepted ? (
+                {isCorrectResult ? (
                   <>
                     <CheckCircle2 className="w-5 h-5" /> बिल्कुल सही! +15 XP
                   </>
@@ -405,12 +496,16 @@ export const WritingPracticeMode: React.FC<{
               </span>
               <button
                 type="button"
-                onClick={() => speakEnglish(prompt.expectedAnswer)}
+                onClick={() => speakEnglish(aiFeedback?.corrected || prompt.expectedAnswer)}
                 className="p-2 rounded-xl bg-white text-sky-600 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4" />
               </button>
             </div>
+
+            {aiFeedback?.feedbackHi && !isCorrectResult && (
+              <p className="text-xs font-bold text-amber-900">{aiFeedback.feedbackHi}</p>
+            )}
 
             {/* Inline Word-Level Diff */}
             <div className="flex flex-wrap gap-1.5 bg-white/80 p-3 rounded-xl border border-slate-200">
@@ -430,13 +525,14 @@ export const WritingPracticeMode: React.FC<{
 
             <div className="text-xs font-bold text-slate-700 bg-white/70 p-3 rounded-xl">
               <span className="font-black text-indigo-700">यह क्यों सही है (Why this works): </span>
-              {prompt.whyItWorksHi}
+              {aiFeedback?.whyItWorksHi || prompt.whyItWorksHi}
             </div>
 
             <button
               type="button"
               onClick={() => {
                 setChecked(false);
+                setAiFeedback(null);
                 setTextInput('');
                 setIdx((i) => i + 1);
               }}
@@ -467,9 +563,12 @@ export const SpeakingPracticeMode: React.FC<{
 
   const [idx, setIdx] = useState(0);
   const [spoken, setSpoken] = useState('');
-  const [isListening, setIsListening] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [micState, setMicState] = useState<MicButtonState>('idle');
   const [error, setError] = useState<string | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
+  const voice = getVoiceAdapter();
+  const audioLevel = useAudioLevel();
 
   const drill = drills[idx % drills.length];
   const analysis = useMemo(
@@ -477,16 +576,35 @@ export const SpeakingPracticeMode: React.FC<{
     [drill.targetEn, spoken]
   );
 
-  const handleMic = () => {
-    if (!isSpeechRecognitionSupported()) {
+  const stopMic = () => {
+    stopRef.current?.();
+    stopRef.current = null;
+    audioLevel.stop();
+    setInterimText('');
+    setMicState('idle');
+  };
+
+  const handleMicToggle = async () => {
+    if (micState === 'listening') {
+      stopMic();
+      return;
+    }
+    if (!voice.isRecognitionSupported()) {
       setError('इस ब्राउज़र में SpeechRecognition उपलब्ध नहीं है। कृपया Chrome/Edge का उपयोग करें।');
+      setMicState('error');
       return;
     }
     setError(null);
-    setIsListening(true);
-    stopRef.current = startEnglishRecognition(
+    setMicState('requesting');
+    await audioLevel.start();
+    setMicState('listening');
+
+    stopRef.current = voice.startListening(
       (transcript) => {
+        audioLevel.stop();
+        setInterimText('');
         setSpoken(transcript);
+        setMicState('idle');
         const res = analyzeSpokenEnglish(drill.targetEn, transcript);
         if (res.isPass) {
           sfx.correct();
@@ -495,8 +613,20 @@ export const SpeakingPracticeMode: React.FC<{
           sfx.wrong();
         }
       },
-      (err) => setError(`माइक समस्या: ${err}`),
-      () => setIsListening(false)
+      (err) => {
+        audioLevel.stop();
+        setInterimText('');
+        setError(`माइक समस्या: ${err}`);
+        setMicState('error');
+      },
+      () => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicState((prev) => (prev === 'listening' ? 'idle' : prev));
+      },
+      (interim) => {
+        setInterimText(interim);
+      }
     );
   };
 
@@ -555,26 +685,20 @@ export const SpeakingPracticeMode: React.FC<{
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isListening}
-          onClick={handleMic}
-          className={`w-full py-4 rounded-2xl font-black text-base flex items-center justify-center gap-2 btn-3d cursor-pointer ${
-            isListening ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
-          }`}
-        >
-          {isListening ? (
-            <>
-              <MicOff className="w-5 h-5" /> सुन रहा हूँ... अभी बोलें
-            </>
-          ) : (
-            <>
-              <Mic className="w-5 h-5" /> सुनकर दोहराएं (Shadow &amp; Speak)
-            </>
-          )}
-        </button>
+        {interimText && (
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs font-bold text-sky-800">
+            🎙️ {interimText}
+          </div>
+        )}
 
-        {error && <p className="text-xs font-bold text-rose-500 text-center">{error}</p>}
+        <div className="flex justify-center">
+          <MicStatusButton
+            state={micState}
+            levels={audioLevel.levels}
+            errorMessage={error || audioLevel.error}
+            onToggle={handleMicToggle}
+          />
+        </div>
 
         {analysis && (
           <div

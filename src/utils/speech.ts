@@ -120,8 +120,11 @@ export function isSpeechRecognitionSupported(): boolean {
 }
 
 interface SpeechRecognitionEventLike {
+  resultIndex?: number;
   results: {
+    length: number;
     [index: number]: {
+      isFinal?: boolean;
       [index: number]: {
         transcript: string;
       };
@@ -143,7 +146,8 @@ interface SpeechRecognitionLike {
 export function startEnglishRecognition(
   onResult: (transcript: string) => void,
   onError: (err: string) => void,
-  onEnd: () => void
+  onEnd: () => void,
+  onInterim?: (interim: string) => void
 ): () => void {
   const Ctor =
     (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
@@ -158,16 +162,34 @@ export function startEnglishRecognition(
 
   const recognition = new Ctor();
   recognition.lang = currentAccent;
-  recognition.interimResults = false;
+  recognition.interimResults = Boolean(onInterim);
   recognition.maxAlternatives = 1;
 
   let gotResult = false;
   let gotError = false;
 
   recognition.onresult = (event) => {
-    gotResult = true;
-    const transcript = event.results[0]?.[0]?.transcript || '';
-    onResult(transcript);
+    const startIdx = event.resultIndex ?? 0;
+    let finalText = '';
+    let interimText = '';
+
+    for (let i = startIdx; i < (event.results?.length ?? 1); i++) {
+      const res = event.results[i];
+      const text = res?.[0]?.transcript || '';
+      if (res?.isFinal === false) {
+        interimText += text;
+      } else {
+        finalText += text;
+      }
+    }
+
+    if (interimText.trim()) {
+      onInterim?.(interimText.trim());
+    }
+    if (finalText.trim()) {
+      gotResult = true;
+      onResult(finalText.trim());
+    }
   };
 
   recognition.onerror = (event) => {

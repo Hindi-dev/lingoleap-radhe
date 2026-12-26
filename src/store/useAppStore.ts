@@ -10,6 +10,10 @@ import type {
   UserRuleMastery,
 } from '../types/bhashasetu';
 import type { Exercise } from '../types/curriculum';
+import {
+  syncTutorTurnToSupabase,
+  upsertMistakeBankToSupabase,
+} from '../lib/supabaseSync';
 import { sfx } from '../utils/sound';
 import { setSpeechAccent } from '../utils/speech';
 
@@ -366,10 +370,21 @@ export const useAppStore = create<AppState>()(
         return updated;
       },
 
-      recordTutorTurn: (turn) =>
+      recordTutorTurn: (turn) => {
+        void syncTutorTurnToSupabase(turn);
+        if (turn.mistakeTag && turn.mistakeTag !== 'none') {
+          void upsertMistakeBankToSupabase({
+            mistakeTag: turn.mistakeTag,
+            prompt: turn.userTranscript,
+            expectedAnswer: turn.aiReply,
+            userAnswer: turn.userTranscript,
+            explanationHi: turn.hindiCorrection || 'व्याकरण सुधार अभ्यास',
+          });
+        }
         set((state) => ({
           tutorTurns: [...state.tutorTurns.slice(-49), turn],
-        })),
+        }));
+      },
 
       setDailyGoal: (dailyGoalXp) => set({ dailyGoalXp }),
 

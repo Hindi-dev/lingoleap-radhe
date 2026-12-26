@@ -2,18 +2,19 @@ import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bot,
-  Mic,
-  MicOff,
   Send,
   Sparkles,
   Volume2,
   Wand2,
   X,
 } from 'lucide-react';
+import { useAudioLevel } from '../hooks/useAudioLevel';
+import { callGeminiCoach } from '../services/geminiService';
 import { getVoiceAdapter } from '../services/voiceAdapter';
 import { useAppStore } from '../store/useAppStore';
-import { evaluateGrammarLocally, type SudharCard } from '../utils/grammarCoach';
+import { type SudharCard } from '../utils/grammarCoach';
 import { sfx } from '../utils/sound';
+import { MicStatusButton, type MicButtonState } from './MicStatusButton';
 
 interface DrawerMessage {
   id: string;
@@ -33,8 +34,11 @@ export const AskCoachDrawer: React.FC = () => {
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [interimText, setInterimText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [isListening, setIsListening] = useState(false);
+  const [micState, setMicState] = useState<MicButtonState>('idle');
+  const [micError, setMicError] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [messages, setMessages] = useState<DrawerMessage[]>([
     {
       id: 'welcome-247',
@@ -44,7 +48,9 @@ export const AskCoachDrawer: React.FC = () => {
   ]);
 
   const stopMicRef = useRef<(() => void) | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const voice = getVoiceAdapter();
+  const audioLevel = useAudioLevel();
 
   const handleSend = async (override?: string) => {
     const userText = (override ?? input).trim();
@@ -52,38 +58,24 @@ export const AskCoachDrawer: React.FC = () => {
 
     sfx.tap();
     setInput('');
+    setInterimText('');
     setMessages((prev) => [
       ...prev,
       { id: `u-${Date.now()}`, role: 'user', text: userText },
     ]);
     setLoading(true);
+    setMicState('processing');
 
-    const localFallback = evaluateGrammarLocally(
-      userText,
-      currentCefrLevel,
-      '24/7 Spontaneous Practice'
-    );
-    let aiReply = localFallback.reply;
-    let sudhar: DrawerMessage['sudhar'] = localFallback.sudhar;
+    const result = await callGeminiCoach({
+      userMessage: userText,
+      cefrLevel: currentCefrLevel,
+      scenario: '24/7 Spontaneous Practice',
+      history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+    });
 
-    try {
-      const res = await fetch('/api/coach', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userMessage: userText,
-          cefrLevel: currentCefrLevel,
-          scenario: '24/7 Spontaneous Practice',
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.reply) aiReply = data.reply;
-        if (data?.sudhar) sudhar = data.sudhar;
-      }
-    } catch {
-      // Local grammar evaluation already prepared
-    }
+    setFallbackNotice(result.fallbackNotice || null);
+    const aiReply = result.reply;
+    const sudhar = result.sudhar;
 
     const coachMsg: DrawerMessage = {
       id: `c-${Date.now()}`,
@@ -93,7 +85,12 @@ export const AskCoachDrawer: React.FC = () => {
     };
 
     setMessages((prev) => [...prev, coachMsg]);
-    voice.speak(aiReply, { slow: currentCefrLevel === 'A1' });
+    setMicState('speaking');
+    voice.speak(aiReply, {
+      slow: currentCefrLevel === 'A1',
+      onEnd: () => setMicState('idle'),
+      onError: () => setMicState('idle'),
+    });
 
     recordTutorTurn({
       id: `turn-247-${Date.now()}`,
@@ -102,13 +99,14 @@ export const AskCoachDrawer: React.FC = () => {
       aiReply,
       hindiCorrection: sudhar?.explanationHi,
       targetRuleUsed: !sudhar?.hasCorrection,
+      mistakeTag: result.mistake_tag || 'none',
       createdAt: Date.now(),
     });
 
-    if (sudhar?.hasCorrection) {
+    if (result.mistake_tag && result.mistake_tag !== 'none') {
       addMistakeBankItem({
         id: `coach-mb-${Date.now()}`,
-        conceptTag: 'coach_247',
+        conceptTag: result.mistake_tag,
         prompt: userText,
         expectedAnswer: sudhar.corrected,
         userAnswer: userText,
@@ -120,16 +118,51 @@ export const AskCoachDrawer: React.FC = () => {
     setLoading(false);
   };
 
-  const handleMic = () => {
-    if (!voice.isRecognitionSupported()) return;
-    setIsListening(true);
+  const stopListening = () => {
+    stopMicRef.current?.();
+    stopMicRef.current = null;
+    audioLevel.stop();
+    setInterimText('');
+    setMicState('idle');
+  };
+
+  const handleMicToggle = async () => {
+    if (micState === 'listening') {
+      stopListening();
+      return;
+    }
+    if (!voice.isRecognitionSupported()) {
+      setMicError('इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है — कृपया नीचे टाइप करें। (Speech recognition unsupported.)');
+      setMicState('error');
+      return;
+    }
+
+    setMicError(null);
+    setMicState('requesting');
+    await audioLevel.start();
+    setMicState('listening');
+
     stopMicRef.current = voice.startListening(
       (transcript) => {
+        audioLevel.stop();
+        setInterimText('');
         setInput(transcript);
         handleSend(transcript);
       },
-      () => {},
-      () => setIsListening(false)
+      (err) => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicError(err);
+        setMicState('error');
+      },
+      () => {
+        audioLevel.stop();
+        setInterimText('');
+        setMicState((prev) => (prev === 'listening' ? 'idle' : prev));
+      },
+      (interim) => {
+        setInterimText(interim);
+      }
     );
   };
 
@@ -175,7 +208,7 @@ export const AskCoachDrawer: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    stopMicRef.current?.();
+                    stopListening();
                     setOpen(false);
                   }}
                   className="p-2 rounded-xl hover:bg-white/20 cursor-pointer"
@@ -183,6 +216,12 @@ export const AskCoachDrawer: React.FC = () => {
                   <X className="w-5 h-5" />
                 </button>
               </header>
+
+              {fallbackNotice && (
+                <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[11px] font-bold text-amber-800">
+                  {fallbackNotice}
+                </div>
+              )}
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
                 {messages.map((m) => (
@@ -251,41 +290,42 @@ export const AskCoachDrawer: React.FC = () => {
                 )}
               </div>
 
-              <footer className="p-3 border-t-2 border-slate-200 bg-white flex items-center gap-2">
-                {voice.isRecognitionSupported() && (
+              <footer className="p-3 border-t-2 border-slate-200 bg-white space-y-2">
+                {interimText && (
+                  <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-1.5 text-xs font-bold text-sky-800">
+                    🎙️ {interimText}
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <MicStatusButton
+                    state={micState}
+                    levels={audioLevel.levels}
+                    errorMessage={micError || audioLevel.error}
+                    disabled={loading}
+                    compact
+                    onToggle={handleMicToggle}
+                    onFocusFallbackInput={() => inputRef.current?.focus()}
+                  />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSend();
+                    }}
+                    placeholder="English या Hinglish में बोलें/लिखें..."
+                    className="flex-1 p-3 rounded-xl border-2 border-slate-200 focus:border-indigo-400 focus:outline-none text-sm font-bold"
+                  />
                   <button
                     type="button"
-                    disabled={isListening || loading}
-                    onClick={handleMic}
-                    className={`p-3 rounded-xl btn-3d cursor-pointer shrink-0 ${
-                      isListening ? 'btn-3d-red animate-pulse' : 'btn-3d-blue'
-                    }`}
+                    disabled={!input.trim() || loading}
+                    onClick={() => handleSend()}
+                    className="p-3 rounded-xl btn-3d btn-3d-green disabled:opacity-40 cursor-pointer shrink-0"
                   >
-                    {isListening ? (
-                      <MicOff className="w-5 h-5" />
-                    ) : (
-                      <Mic className="w-5 h-5" />
-                    )}
+                    <Send className="w-5 h-5" />
                   </button>
-                )}
-                <input
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSend();
-                  }}
-                  placeholder="English या Hinglish में बोलें/लिखें..."
-                  className="flex-1 p-3 rounded-xl border-2 border-slate-200 focus:border-indigo-400 focus:outline-none text-sm font-bold"
-                />
-                <button
-                  type="button"
-                  disabled={!input.trim() || loading}
-                  onClick={() => handleSend()}
-                  className="p-3 rounded-xl btn-3d btn-3d-green disabled:opacity-40 cursor-pointer shrink-0"
-                >
-                  <Send className="w-5 h-5" />
-                </button>
+                </div>
               </footer>
             </motion.div>
           </div>

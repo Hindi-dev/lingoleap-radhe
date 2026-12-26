@@ -1,4 +1,4 @@
-import type { CefrLevel } from '../types/bhashasetu';
+import type { CefrLevel, MistakeTag } from '../types/bhashasetu';
 
 export interface SudharCard {
   hasCorrection: boolean;
@@ -17,8 +17,19 @@ export interface FluencyTip {
 export interface CoachEvalResult {
   reply: string;
   replyHi: string;
+  mistake_tag: MistakeTag;
   sudhar: SudharCard;
   fluencyTip: FluencyTip;
+}
+
+function mapCategoryToMistakeTag(category: string): MistakeTag {
+  const c = category.toLowerCase();
+  if (c.includes('tense')) return 'tenses';
+  if (c.includes('article')) return 'articles';
+  if (c.includes('preposition')) return 'prepositions';
+  if (c.includes('subject') || c.includes('agreement')) return 'subject_verb';
+  if (c.includes('hinglish')) return 'hinglish_grammar';
+  return 'fluency';
 }
 
 interface GrammarRule {
@@ -675,6 +686,7 @@ export function evaluateGrammarLocally(
       reply: `I understood your Hinglish! Let's practice saying that cleanly in English. How would you phrase it without Hindi words?`,
       replyHi:
         'आपका Hinglish भाव बिल्कुल समझ में आया! अब इसे पूरा अंग्रेज़ी में बोलने का अभ्यास करें।',
+      mistake_tag: 'hinglish_grammar',
       sudhar: {
         hasCorrection: true,
         original: trimmed,
@@ -714,6 +726,7 @@ export function evaluateGrammarLocally(
     return {
       reply: `Good effort! Watch the grammar here—instead of "${trimmed}", say "${working}". Want to try another sentence?`,
       replyHi: `अच्छी कोशिश! व्याकरण में थोड़ा सुधार है—"${working}" बोलना सही होगा। एक और वाक्य बनाकर देखें?`,
+      mistake_tag: mapCategoryToMistakeTag(primary.category),
       sudhar: {
         hasCorrection: true,
         original: trimmed,
@@ -734,6 +747,7 @@ export function evaluateGrammarLocally(
     return {
       reply: `Good start! Try making it a complete sentence, like "${expanded}". What would you like to say next?`,
       replyHi: `अच्छी शुरुआत! इसे पूरा वाक्य बनाकर बोलें, जैसे "${expanded}"।`,
+      mistake_tag: 'fluency',
       sudhar: {
         hasCorrection: true,
         original: trimmed,
@@ -771,6 +785,7 @@ export function evaluateGrammarLocally(
 
   return {
     ...repliesByLevel[cefrLevel],
+    mistake_tag: 'none',
     sudhar: {
       hasCorrection: false,
       original: trimmed,
