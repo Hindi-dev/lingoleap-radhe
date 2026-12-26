@@ -28,7 +28,12 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Always prefer fresh network for navigation / HTML requests
+  // Always prefer fresh network for version manifest and navigation / HTML requests
+  if (event.request.url.includes('/version.json')) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
+    return;
+  }
+
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request, { cache: 'no-store' }).catch(() =>

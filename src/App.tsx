@@ -26,6 +26,7 @@ import { PracticeHub } from './components/PracticeHub';
 import { ProfileView } from './components/ProfileView';
 import { SkillTree } from './components/SkillTree';
 import { SuperFluencyStepper } from './components/SuperFluencyStepper';
+import { VersionBadgeAndUpdater } from './components/VersionBadgeAndUpdater';
 import {
   ReadingPracticeMode,
   SpeakingPracticeMode,
@@ -447,6 +448,7 @@ export function App() {
       </nav>
       {/* Floating 24/7 AI Tutor Drawer accessible from any screen */}
       <AskCoachDrawer />
+      <VersionBadgeAndUpdater />
     </div>
   );
 }

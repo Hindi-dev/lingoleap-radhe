@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Award,
   Compass,
@@ -18,6 +18,11 @@ import type { EnglishAccent } from '../types/bhashasetu';
 import { sfx } from '../utils/sound';
 import { speakEnglish } from '../utils/speech';
 import { Mascot } from './Mascot';
+import {
+  applyAppUpdate,
+  CURRENT_APP_VERSION,
+  fetchLatestDeployedVersion,
+} from './VersionBadgeAndUpdater';
 
 const MOCK_LEAGUE = [
   { name: 'Ananya S.', xp: 340, avatar: '🦊' },
@@ -53,6 +58,7 @@ export const ProfileView: React.FC = () => {
     resetProgress,
   } = useAppStore();
 
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const completedCount = Object.keys(completedLessons).length;
   const leaderboard = [
     ...MOCK_LEAGUE,
@@ -328,24 +334,36 @@ export const ProfileView: React.FC = () => {
             लेवल टेस्ट दोबारा दें (Retake Level Check)
           </button>
 
-          <button
-            type="button"
-            onClick={async () => {
-              if ('caches' in window) {
-                const keys = await caches.keys();
-                await Promise.all(keys.map((k) => caches.delete(k)));
-              }
-              if ('serviceWorker' in navigator) {
-                const regs = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(regs.map((r) => r.update()));
-              }
-              window.location.reload();
-            }}
-            className="text-xs font-extrabold text-sky-600 hover:underline flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            ऐप अपडेट जांचें (Check Update)
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                setUpdateStatus('जाँच हो रही है...');
+                const remote = await fetchLatestDeployedVersion();
+                if (
+                  remote &&
+                  remote.commit !== 'dev' &&
+                  CURRENT_APP_VERSION.commit !== 'dev' &&
+                  remote.commit !== CURRENT_APP_VERSION.commit
+                ) {
+                  setUpdateStatus(`नया वर्ज़न ${remote.version} मिला — अपडेट हो रहा है...`);
+                  await applyAppUpdate();
+                } else {
+                  setUpdateStatus(`आप नवीनतम वर्ज़न पर हैं (${CURRENT_APP_VERSION.version})`);
+                }
+              }}
+              className="text-xs font-extrabold text-sky-600 hover:underline flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              ऐप अपडेट जांचें (Check Update)
+            </button>
+            <span className="text-[11px] font-bold text-slate-400">
+              App Version: {CURRENT_APP_VERSION.version}
+            </span>
+          </div>
+          {updateStatus && (
+            <p className="text-[11px] font-bold text-sky-700">{updateStatus}</p>
+          )}
 
           <button
             type="button"
