@@ -252,7 +252,7 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
     setMicState('idle');
   };
 
-  const handleToggleFreeMic = async () => {
+  const handleToggleFreeMic = () => {
     if (micState === 'listening') {
       stopFreeMic();
       return;
@@ -264,8 +264,6 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
     }
     setMicError(null);
     setTimerRunning(true);
-    setMicState('requesting');
-    await audioLevel.start();
     setMicState('listening');
 
     stopMicRef.current = voice.startListening(
@@ -290,6 +288,12 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
         setInterimText(interim);
       }
     );
+
+    const isMobile =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) {
+      void audioLevel.start();
+    }
   };
 
   const handleEvaluateFreeSpeaking = () => {
@@ -710,6 +714,7 @@ export const SuperFluencyStepper: React.FC<SuperFluencyStepperProps> = ({
                 state={micState}
                 levels={audioLevel.levels}
                 errorMessage={micError || audioLevel.error}
+                hasTranscriptActivity={Boolean(interimText)}
                 onToggle={handleToggleFreeMic}
                 onFocusFallbackInput={() => freeTextareaRef.current?.focus()}
               />

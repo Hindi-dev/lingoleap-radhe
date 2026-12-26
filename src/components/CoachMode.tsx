@@ -178,7 +178,7 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
     setMicState('idle');
   };
 
-  const handleMicToggle = async () => {
+  const handleMicToggle = () => {
     if (micState === 'listening') {
       stopListening();
       return;
@@ -190,8 +190,6 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
     }
 
     setMicError(null);
-    setMicState('requesting');
-    await audioLevel.start();
     setMicState('listening');
 
     stopMicRef.current = voice.startListening(
@@ -216,6 +214,12 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
         setInterimText(interim);
       }
     );
+
+    const isMobile =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) {
+      void audioLevel.start();
+    }
   };
 
   return (
@@ -368,6 +372,7 @@ export const CoachMode: React.FC<CoachModeProps> = ({ cefrLevel, onExit }) => {
               state={micState}
               levels={audioLevel.levels}
               errorMessage={micError || audioLevel.error}
+              hasTranscriptActivity={Boolean(interimText)}
               disabled={loading}
               compact
               onToggle={handleMicToggle}

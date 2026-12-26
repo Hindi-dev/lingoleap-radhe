@@ -14,6 +14,7 @@ interface MicStatusButtonProps {
   /** 5 normalized equalizer levels (0..1) from useAudioLevel() */
   levels?: number[];
   errorMessage?: string | null;
+  hasTranscriptActivity?: boolean;
   disabled?: boolean;
   compact?: boolean;
   onToggle: () => void;
@@ -24,13 +25,14 @@ export const MicStatusButton: React.FC<MicStatusButtonProps> = ({
   state,
   levels = [0.2, 0.35, 0.5, 0.35, 0.2],
   errorMessage,
+  hasTranscriptActivity = false,
   disabled = false,
   compact = false,
   onToggle,
   onFocusFallbackInput,
 }) => {
   const [silenceNudge, setSilenceNudge] = useState(false);
-  const hasAudioActivity = levels.some((l) => l > 0.32);
+  const hasAudioActivity = hasTranscriptActivity || levels.some((l) => l > 0.32);
 
   // 4-second silence nudge while listening (resets on audio activity or stop)
   useEffect(() => {

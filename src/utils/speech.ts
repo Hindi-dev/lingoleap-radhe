@@ -155,9 +155,18 @@ export function startEnglishRecognition(
       .webkitSpeechRecognition;
 
   if (!Ctor) {
-    onError('Speech recognition is not supported in this browser.');
+    onError('इस ब्राउज़र में स्पीच पहचान उपलब्ध नहीं है (Speech recognition unsupported).');
     onEnd();
     return () => {};
+  }
+
+  // Stop any ongoing TTS playback before opening the mic
+  if (isSpeechSynthesisSupported()) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
 
   const recognition = new Ctor();
@@ -167,39 +176,65 @@ export function startEnglishRecognition(
 
   let gotResult = false;
   let gotError = false;
+  let manualStop = false;
+  let latestTranscript = '';
 
   recognition.onresult = (event) => {
-    const startIdx = event.resultIndex ?? 0;
     let finalText = '';
     let interimText = '';
 
-    for (let i = startIdx; i < (event.results?.length ?? 1); i++) {
+    const len = event.results?.length ?? 0;
+    for (let i = 0; i < len; i++) {
       const res = event.results[i];
       const text = res?.[0]?.transcript || '';
-      if (res?.isFinal === false) {
-        interimText += text;
+      if (res?.isFinal) {
+        finalText += text + ' ';
       } else {
-        finalText += text;
+        interimText += text + ' ';
       }
     }
 
-    if (interimText.trim()) {
-      onInterim?.(interimText.trim());
+    const combined = (finalText + interimText).trim();
+    if (combined) {
+      latestTranscript = combined;
+      onInterim?.(combined);
     }
-    if (finalText.trim()) {
+
+    // Only emit final result once all segments are finalized or when interimResults is off
+    const trimmedFinal = finalText.trim();
+    if (trimmedFinal && !interimText.trim()) {
       gotResult = true;
-      onResult(finalText.trim());
+      onResult(trimmedFinal);
     }
   };
 
   recognition.onerror = (event) => {
+    if (manualStop && event.error === 'aborted') {
+      return;
+    }
     gotError = true;
-    onError(event.error || 'Recognition error');
+    const errCode = event.error || 'Recognition error';
+    const friendly =
+      errCode === 'not-allowed' || errCode === 'service-not-allowed'
+        ? 'माइक की अनुमति बंद है — ब्राउज़र सेटिंग में Mic Allow करें। (Mic permission denied.)'
+        : errCode === 'audio-capture'
+          ? 'माइक्रोफ़ोन नहीं मिला या किसी अन्य ऐप में व्यस्त है। (No mic / busy.)'
+          : errCode === 'no-speech'
+            ? 'कोई आवाज़ नहीं सुनी गई — कृपया दोबारा बोलें। (No speech detected.)'
+            : errCode === 'network'
+              ? 'नेटवर्क समस्या के कारण आवाज़ पहचान विफल रही। (Network error.)'
+              : errCode;
+    onError(friendly);
   };
 
   recognition.onend = () => {
     if (!gotResult && !gotError) {
-      onError('No speech detected. Please speak clearly and try again.');
+      if (latestTranscript.trim()) {
+        gotResult = true;
+        onResult(latestTranscript.trim());
+      } else {
+        onError('कोई आवाज़ नहीं सुनी गई — कृपया स्पष्ट बोलें या टाइप करें। (No speech detected.)');
+      }
     }
     onEnd();
   };
@@ -208,11 +243,12 @@ export function startEnglishRecognition(
     recognition.start();
   } catch {
     gotError = true;
-    onError('Could not start microphone');
+    onError('माइक शुरू नहीं हो सका — कृपया दोबारा टैप करें। (Could not start microphone.)');
     onEnd();
   }
 
   return () => {
+    manualStop = true;
     try {
       recognition.stop();
     } catch {

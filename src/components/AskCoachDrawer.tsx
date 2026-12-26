@@ -126,7 +126,7 @@ export const AskCoachDrawer: React.FC = () => {
     setMicState('idle');
   };
 
-  const handleMicToggle = async () => {
+  const handleMicToggle = () => {
     if (micState === 'listening') {
       stopListening();
       return;
@@ -138,10 +138,9 @@ export const AskCoachDrawer: React.FC = () => {
     }
 
     setMicError(null);
-    setMicState('requesting');
-    await audioLevel.start();
     setMicState('listening');
 
+    // Call startListening synchronously inside click handler to preserve mobile user-gesture activation
     stopMicRef.current = voice.startListening(
       (transcript) => {
         audioLevel.stop();
@@ -164,6 +163,13 @@ export const AskCoachDrawer: React.FC = () => {
         setInterimText(interim);
       }
     );
+
+    // Avoid getUserMedia mic lock conflict on mobile browsers during SpeechRecognition
+    const isMobile =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) {
+      void audioLevel.start();
+    }
   };
 
   return (
@@ -301,6 +307,7 @@ export const AskCoachDrawer: React.FC = () => {
                     state={micState}
                     levels={audioLevel.levels}
                     errorMessage={micError || audioLevel.error}
+                    hasTranscriptActivity={Boolean(interimText)}
                     disabled={loading}
                     compact
                     onToggle={handleMicToggle}

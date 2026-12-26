@@ -584,7 +584,7 @@ export const SpeakingPracticeMode: React.FC<{
     setMicState('idle');
   };
 
-  const handleMicToggle = async () => {
+  const handleMicToggle = () => {
     if (micState === 'listening') {
       stopMic();
       return;
@@ -595,8 +595,6 @@ export const SpeakingPracticeMode: React.FC<{
       return;
     }
     setError(null);
-    setMicState('requesting');
-    await audioLevel.start();
     setMicState('listening');
 
     stopRef.current = voice.startListening(
@@ -628,6 +626,12 @@ export const SpeakingPracticeMode: React.FC<{
         setInterimText(interim);
       }
     );
+
+    const isMobile =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile) {
+      void audioLevel.start();
+    }
   };
 
   return (
@@ -696,6 +700,7 @@ export const SpeakingPracticeMode: React.FC<{
             state={micState}
             levels={audioLevel.levels}
             errorMessage={error || audioLevel.error}
+            hasTranscriptActivity={Boolean(interimText)}
             onToggle={handleMicToggle}
           />
         </div>
